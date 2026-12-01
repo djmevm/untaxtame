@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Text, ActivityIndicator, View } from 'react-native';
@@ -31,6 +31,7 @@ import MisServiciosScreen from '../screens/conductor/MisServiciosScreen';
 import ViajesProgramadosScreen from '../screens/conductor/ViajesProgramadosScreen';
 import PerfilConductorScreen from '../screens/conductor/PerfilConductorScreen';
 
+export const navigationRef = createNavigationContainerRef();
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
@@ -55,7 +56,10 @@ function ConductorTabs() {
   // Transmitir la ubicación del conductor por WebSocket (rastreo en tiempo
   // real del panel admin). Activo mientras el conductor esté disponible o
   // en servicio. Corre a nivel de las tabs, sin importar la pestaña abierta.
-  const [servicioActivoId, setServicioActivoId] = useState(null);
+  const [servicioActivo, setServicioActivo] = useState(null);
+  const servicioActivoId = servicioActivo?.id || null;
+  const idPrevioRef = React.useRef(undefined);
+  const llegadaEnviadaRef = React.useRef(null);
 
   // Detectar el servicio activo para reenviar el GPS al cliente (mapa en vivo)
   useEffect(() => {
@@ -64,21 +68,52 @@ function ConductorTabs() {
     const cargar = async () => {
       try {
         const res = await api.get(`/services/activo/${perfil.uid}`);
-        if (!cancelado) setServicioActivoId(res.data?.tieneActivo ? res.data.servicio?.id || null : null);
+        if (!cancelado) setServicioActivo(res.data?.tieneActivo ? res.data.servicio || null : null);
       } catch {
         // Sin señal: se conserva el último valor para no cortar el rastreo
       }
     };
     cargar();
-    const intervalo = setInterval(cargar, 20000);
+    const intervalo = setInterval(cargar, 15000);
     return () => {
       cancelado = true;
       clearInterval(intervalo);
     };
   }, [perfil?.uid]);
 
+  // Al aparecer un servicio nuevo (el cliente aceptó la oferta) llevar al conductor a "Mis Servicios"
+  useEffect(() => {
+    const previo = idPrevioRef.current;
+    idPrevioRef.current = servicioActivoId;
+    if (previo === undefined) return; // primera carga: no mover al abrir la app
+    if (servicioActivoId && servicioActivoId !== previo && navigationRef.isReady()) {
+      navigationRef.navigate('MisServicios');
+    }
+  }, [servicioActivoId]);
+
+  // Llegada automática: si el conductor está a <= 80 m del cliente, avisar "ya llegó el taxi"
+  const detectarLlegada = React.useCallback(async ({ lat, lng }) => {
+    const s = servicioActivo;
+    if (!s?.id || s.estado !== 'aceptado' || !s.ubicacionGPS?.lat) return;
+    if (llegadaEnviadaRef.current === s.id) return;
+    const R = 6371000;
+    const dLat = (s.ubicacionGPS.lat - lat) * Math.PI / 180;
+    const dLng = (s.ubicacionGPS.lng - lng) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) ** 2 +
+      Math.cos(lat * Math.PI / 180) * Math.cos(s.ubicacionGPS.lat * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
+    const metros = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    if (metros > 80) return;
+    llegadaEnviadaRef.current = s.id;
+    try {
+      await api.put(`/services/llegada/${s.id}`, { conductorUid: perfil.uid, ubicacionConductor: { lat, lng } });
+      setServicioActivo((prev) => (prev?.id === s.id ? { ...prev, estado: 'conductor_en_sitio' } : prev));
+    } catch {
+      llegadaEnviadaRef.current = null; // reintentar en la próxima lectura
+    }
+  }, [servicioActivo, perfil?.uid]);
+
   const activo = !!(perfil && (perfil.disponible || perfil.enServicio || servicioActivoId));
-  useEnviarUbicacion(perfil?.uid, perfil?.nombre, perfil?.placa, activo, servicioActivoId);
+  useEnviarUbicacion(perfil?.uid, perfil?.nombre, perfil?.placa, activo, servicioActivoId, detectarLlegada);
 
   return (
     <Tab.Navigator
@@ -123,7 +158,7 @@ export default function AppNavigator() {
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer ref={navigationRef}>
       {!usuario ? (
         <AuthStack />
       ) : perfil?.rol === 'conductor' ? (

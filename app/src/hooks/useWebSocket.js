@@ -199,9 +199,12 @@ export function useUbicacionesConductores(uid, rol) {
 
 // ═══ HOOK ESPECÍFICO: Enviar ubicación del conductor ═══
 // Si hay un viaje activo (servicioId) la posición también se reenvía al cliente.
-export function useEnviarUbicacion(uid, nombre, placa, activo, servicioId = null) {
+// `onPosicion({lat, lng})` (opcional) se llama con cada posición GPS leída.
+export function useEnviarUbicacion(uid, nombre, placa, activo, servicioId = null, onPosicion = null) {
   const { conectado, enviar } = useWebSocket(uid, 'conductor');
   const intervaloRef = useRef(null);
+  const onPosicionRef = useRef(onPosicion);
+  onPosicionRef.current = onPosicion;
 
   useEffect(() => {
     if (!conectado || !activo || !uid) {
@@ -224,6 +227,9 @@ export function useEnviarUbicacion(uid, nombre, placa, activo, servicioId = null
         };
         if (servicioId) payload.servicioId = servicioId;
         enviar(payload);
+        if (onPosicionRef.current) {
+          try { onPosicionRef.current({ lat: loc.coords.latitude, lng: loc.coords.longitude }); } catch {}
+        }
       } catch {}
     };
 

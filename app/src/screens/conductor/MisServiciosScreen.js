@@ -3,6 +3,7 @@ import {
   View, Text, FlatList, TouchableOpacity,
   StyleSheet, Alert, ActivityIndicator, Linking, RefreshControl, Modal, TextInput
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../config/api';
 import * as Location from 'expo-location';
@@ -50,9 +51,16 @@ export default function MisServiciosScreen() {
     finally { setCargando(false); setRefreshing(false); }
   };
 
+  // Al entrar a la pestaña (p. ej. redirigido al aceptar el cliente), recargar el servicio
+  useFocusEffect(
+    React.useCallback(() => {
+      if (perfil?.uid) cargar();
+    }, [perfil?.uid])
+  );
+
   useEffect(() => {
     cargar();
-    const intervalo = setInterval(cargar, 60000);
+    const intervalo = setInterval(cargar, 20000);
 
     // Verificar notificaciones de calificación
     const verificarNotificaciones = async () => {

@@ -227,6 +227,26 @@ router.put('/llegada/:servicioId', verifyToken, async (req, res) => {
     });
 
     notificarServicioPorId(req.params.servicioId);
+
+    // Avisar al cliente que su taxi ya llegó (push en la app y WhatsApp si pidió por el chatbot)
+    try {
+      if (data.clienteUid) {
+        const { enviarPushAUsuario } = require('../services/pushNotifications');
+        enviarPushAUsuario(data.clienteUid, {
+          titulo: '📍 ¡Tu taxi ya llegó!',
+          cuerpo: `${data.conductorNombre || 'Tu conductor'}${data.conductorPlaca ? ` (placa ${data.conductorPlaca})` : ''} te espera en el punto. 🚕`,
+          datos: { tipo: 'conductor_en_sitio', servicioId: req.params.servicioId },
+        });
+      }
+      if (data.fuenteSolicitud === 'whatsapp' && data.clienteCelular) {
+        require('./whatsapp').notificarLlegadaCliente(data.clienteCelular, {
+          conductorNombre: data.conductorNombre,
+          conductorPlaca: data.conductorPlaca,
+          origen: data.origen,
+        }).catch(() => {});
+      }
+    } catch (e) {}
+
     res.json({ message: 'Llegada confirmada', gpsValidado });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
