@@ -7,6 +7,7 @@ const verifyAdmin = require('../middleware/verifyAdmin');
 const { TARIFA_MINIMA } = require('../utils/tarifa');
 const { descontarComision } = require('./billetera');
 const { notificarServicioPorId } = require('../services/websocket');
+const { obtenerPagosPendientes } = require('../utils/pagosPendientes');
 
 // Estados posibles: pendiente | aceptado | en_curso | conductor_en_sitio | completado | cancelado
 
@@ -310,9 +311,37 @@ function calcularDistanciaMetros(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+// Servicios completados con el pago sin informar (obligatorio para poder ofertar)
+router.get('/pagos-pendientes', verifyToken, async (req, res) => {
+  try {
+    res.json(await obtenerPagosPendientes(req.user.uid));
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// El conductor informa si el cliente pagó un servicio ya completado
+router.put('/pago-conductor/:servicioId', verifyToken, async (req, res) => {
+  const { clientePago } = req.body || {};
+  if (typeof clientePago !== 'boolean') {
+    return res.status(400).json({ error: 'Debes indicar si el cliente pagó (true o false)' });
+  }
+  try {
+    const ref = db.collection('servicios').doc(req.params.servicioId);
+    const doc = await ref.get();
+    if (!doc.exists) return res.status(404).json({ error: 'Servicio no encontrado' });
+    const data = doc.data();
+    if (data.conductorUid !== req.user.uid) return res.status(403).json({ error: 'No eres el conductor de este servicio' });
+    if (data.estado !== 'completado') return res.status(400).json({ error: 'El servicio aún no está completado' });
+    await ref.update({ clientePago, pagoInformadoEn: new Date().toISOString(), actualizadoEn: new Date().toISOString() });
+    res.json({ message: 'Pago registrado' });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 // Marcar servicio como completado
 router.put('/completar/:servicioId', verifyToken, async (req, res) => {
   const { clientePago, metodoPagoConfirmado } = req.body || {};
+  if (typeof clientePago !== 'boolean') {
+    return res.status(400).json({ error: 'Debes informar si el cliente pagó o no pagó para finalizar el servicio' });
+  }
 
   try {
     const ref = db.collection('servicios').doc(req.params.servicioId);

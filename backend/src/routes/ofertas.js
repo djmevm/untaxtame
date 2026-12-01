@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { db } = require('../firebase');
 const verifyToken = require('../middleware/verifyToken');
+const { obtenerPagosPendientes } = require('../utils/pagosPendientes');
 
 // Conductor hace una oferta para un servicio
 router.post('/:servicioId', verifyToken, async (req, res) => {
@@ -20,7 +21,7 @@ router.post('/:servicioId', verifyToken, async (req, res) => {
     // Verificar que el conductor no tenga un servicio activo
     const activoSnap = await db.collection('servicios')
       .where('conductorUid', '==', conductorUid)
-      .where('estado', 'in', ['aceptado', 'en_curso'])
+      .where('estado', 'in', ['aceptado', 'conductor_en_sitio', 'en_curso'])
       .limit(1)
       .get();
 
@@ -29,6 +30,18 @@ router.post('/:servicioId', verifyToken, async (req, res) => {
       return res.status(403).json({
         error: 'Ya tienes un servicio en curso. Debes completarlo o cancelarlo antes de ofertar otro.',
         servicioActivoId: activo.id,
+      });
+    }
+
+    // Obligatorio informar si el cliente pagó en los servicios ya terminados
+    const pagosPendientes = await obtenerPagosPendientes(conductorUid);
+    if (pagosPendientes.length > 0) {
+      const p = pagosPendientes[0];
+      return res.status(403).json({
+        error: `Antes de ofertar debes informar si ${p.clienteNombre} pagó el servicio anterior (Mis Servicios).`,
+        pagoPendiente: true,
+        servicioId: p.id,
+        totalPendientes: pagosPendientes.length,
       });
     }
 

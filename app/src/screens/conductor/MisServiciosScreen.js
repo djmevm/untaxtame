@@ -21,6 +21,23 @@ export default function MisServiciosScreen() {
   const [cargando, setCargando] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [chatServicioId, setChatServicioId] = useState(null);
+  const [pagosPendientes, setPagosPendientes] = useState([]);
+
+  const cargarPagosPendientes = async () => {
+    try {
+      const res = await api.get('/services/pagos-pendientes');
+      setPagosPendientes(res.data || []);
+    } catch {}
+  };
+
+  const informarPago = async (servicioId, clientePago) => {
+    try {
+      await api.put(`/services/pago-conductor/${servicioId}`, { clientePago });
+      setPagosPendientes((prev) => prev.filter((p) => p.id !== servicioId));
+    } catch (err) {
+      Alert.alert('Error', err.response?.data?.error || 'No se pudo registrar el pago');
+    }
+  };
 
   const servicioActivoAnterior = React.useRef(null);
 
@@ -47,6 +64,7 @@ export default function MisServiciosScreen() {
       servicioActivoAnterior.current = activoNuevo?.id || null;
       
       setServicios(nuevos);
+      cargarPagosPendientes();
     } catch {}
     finally { setCargando(false); setRefreshing(false); }
   };
@@ -104,7 +122,8 @@ export default function MisServiciosScreen() {
                   {
                     text: '❌ No pagó', style: 'destructive', onPress: () => confirmarCompletado(servicio, false)
                   },
-                ]
+                ],
+                { cancelable: false }
               );
             }, 500);
           }
@@ -244,6 +263,30 @@ export default function MisServiciosScreen() {
       <Text style={styles.titulo}>Mis Servicios</Text>
 
       <AlertasConductores />
+
+      {/* Pagos sin informar: obligatorio para poder ofertar */}
+      {pagosPendientes.length > 0 && (
+        <View style={{ backgroundColor: '#FEF2F2', borderColor: '#DC2626', borderWidth: 1, borderRadius: 12, padding: 12, marginBottom: 12 }}>
+          <Text style={{ color: '#B91C1C', fontWeight: 'bold', fontSize: 15, marginBottom: 4 }}>💰 Informa si te pagaron</Text>
+          <Text style={{ color: '#7F1D1D', fontSize: 12, marginBottom: 8 }}>Es obligatorio para poder ofertar nuevos servicios.</Text>
+          {pagosPendientes.map((p) => (
+            <View key={p.id} style={{ backgroundColor: '#fff', borderRadius: 10, padding: 10, marginBottom: 8 }}>
+              <Text style={{ fontWeight: 'bold', color: '#333' }}>
+                {p.clienteNombre}{p.tarifaAcordada ? ` — $${Number(p.tarifaAcordada).toLocaleString('es-CO')}` : ''}
+              </Text>
+              <Text style={{ color: '#666', fontSize: 12 }} numberOfLines={1}>📍 {p.origen}</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                <TouchableOpacity style={{ flex: 1, backgroundColor: '#2E7D32', borderRadius: 8, padding: 10, alignItems: 'center' }} onPress={() => informarPago(p.id, true)}>
+                  <Text style={{ color: '#fff', fontWeight: 'bold' }}>✅ Sí pagó</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={{ flex: 1, backgroundColor: '#DC2626', borderRadius: 8, padding: 10, alignItems: 'center' }} onPress={() => informarPago(p.id, false)}>
+                  <Text style={{ color: '#fff', fontWeight: 'bold' }}>❌ No pagó</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
 
       {/* Servicio activo / en proceso */}
       {servicioActivo ? (

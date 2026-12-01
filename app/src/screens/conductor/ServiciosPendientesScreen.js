@@ -7,6 +7,7 @@ import {
 import { Feather } from '@expo/vector-icons';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import * as Location from 'expo-location';
+import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../config/api';
 import { useConductorServiciosListener, useConductorOfertaAceptada } from '../../hooks/useServicioListener';
@@ -18,6 +19,7 @@ import { reproducirSonido } from '../../services/sonido';
 
 export default function ServiciosPendientesScreen() {
   const { perfil } = useAuth();
+  const navigation = useNavigation();
   const [servicios, setServicios] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -37,6 +39,28 @@ export default function ServiciosPendientesScreen() {
   // Saldo del conductor
   const { saldo, sinSaldo } = useSaldoConductor(perfil?.uid);
 
+  // GPS obligatorio: permiso concedido + ubicación del teléfono encendida
+  const [gpsOk, setGpsOk] = useState(true);
+  const verificarGPS = async (pedirPermiso = false) => {
+    try {
+      let { status } = await Location.getForegroundPermissionsAsync();
+      if (status !== 'granted' && pedirPermiso) {
+        ({ status } = await Location.requestForegroundPermissionsAsync());
+      }
+      const servicioActivoGPS = await Location.hasServicesEnabledAsync();
+      const ok = status === 'granted' && servicioActivoGPS;
+      setGpsOk(ok);
+      return ok;
+    } catch {
+      setGpsOk(false);
+      return false;
+    }
+  };
+  useEffect(() => {
+    verificarGPS(true);
+    const intervalo = setInterval(() => verificarGPS(false), 10000);
+    return () => clearInterval(intervalo);
+  }, []);
   // Ubicación del conductor (para estimar distancia al cliente y ofertar mejor)
   const [miUbicacion, setMiUbicacion] = useState(null);
   useEffect(() => {
@@ -118,7 +142,14 @@ export default function ServiciosPendientesScreen() {
     cargar();
   });
 
-  const abrirOferta = (servicio) => {
+  const abrirOferta = async (servicio) => {
+    if (!(await verificarGPS(true))) {
+      return Alert.alert(
+        '📡 GPS obligatorio',
+        'Debes tener el GPS (ubicación) encendido y dar el permiso a la app para poder ofertar.',
+        [{ text: 'Abrir ajustes', onPress: () => Linking.openSettings() }, { text: 'Cancelar', style: 'cancel' }]
+      );
+    }
     if (perfil?.estadoVerificacion !== 'aprobado') {
       return Alert.alert('Cuenta no verificada', 'Tu cuenta debe ser aprobada por el administrador.');
     }
@@ -144,6 +175,19 @@ export default function ServiciosPendientesScreen() {
         [{ text: 'Entendido' }]
       );
     }
+    // Obligatorio informar si el cliente pagó en los servicios ya terminados
+    try {
+      const pend = await api.get('/services/pagos-pendientes');
+      if (pend.data?.length > 0) {
+        const p = pend.data[0];
+        return Alert.alert(
+          '💰 Falta informar un pago',
+          `Antes de ofertar debes informar si ${p.clienteNombre} pagó o no pagó el servicio anterior.`,
+          [{ text: 'Ir a Mis Servicios', onPress: () => navigation.navigate('MisServicios') }],
+          { cancelable: false }
+        );
+      }
+    } catch {}
     setServicioSeleccionado(servicio);
     setMontoOferta(servicio.tarifaEstimada?.tarifaEstimada?.toString() || '8000');
     setMensajeOferta('');
@@ -348,6 +392,19 @@ export default function ServiciosPendientesScreen() {
         </View>
       )}
 
+      {/* GPS obligatorio */}
+      {!gpsOk && (
+        <View style={[styles.noticeCard, styles.noticeCardRed]}>
+          <Feather name="map-pin" size={20} color="#DC2626" />
+          <View style={styles.noticeContent}>
+            <Text style={[styles.noticeTitle, { color: '#DC2626' }]}>GPS apagado</Text>
+            <Text style={styles.noticeText}>Enciende la ubicación y da el permiso a la app. Sin GPS no puedes ofertar.</Text>
+          </View>
+          <TouchableOpacity onPress={() => verificarGPS(true).then(ok => { if (!ok) Linking.openSettings(); })}>
+            <Text style={styles.errorRetry}>Activar</Text>
+          </TouchableOpacity>
+        </View>
+      )}
       {/* Penalization notice */}
       {penalizado && (
         <View style={[styles.noticeCard, styles.noticeCardRed]}>
