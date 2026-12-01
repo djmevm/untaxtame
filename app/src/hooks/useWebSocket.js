@@ -48,7 +48,10 @@ export default function useWebSocket(uid, rol = 'cliente') {
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          setUltimoMensaje(data);
+          // No guardar en state mensajes de alta frecuencia (evita parpadeo de UI)
+          if (data.tipo !== 'ubicacion_viaje' && data.tipo !== 'ubicacion_viaje_snapshot') {
+            setUltimoMensaje(data);
+          }
 
           // Notificar a listeners registrados para este tipo
           const listeners = listenersRef.current.get(data.tipo);
@@ -195,7 +198,8 @@ export function useUbicacionesConductores(uid, rol) {
 }
 
 // ═══ HOOK ESPECÍFICO: Enviar ubicación del conductor ═══
-export function useEnviarUbicacion(uid, nombre, placa, activo) {
+// Si hay un viaje activo (servicioId) la posición también se reenvía al cliente.
+export function useEnviarUbicacion(uid, nombre, placa, activo, servicioId = null) {
   const { conectado, enviar } = useWebSocket(uid, 'conductor');
   const intervaloRef = useRef(null);
 
@@ -211,25 +215,95 @@ export function useEnviarUbicacion(uid, nombre, placa, activo) {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') return;
         const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        enviar({
+        const payload = {
           tipo: 'ubicacion',
           lat: loc.coords.latitude,
           lng: loc.coords.longitude,
           nombre,
           placa,
+        };
+        if (servicioId) payload.servicioId = servicioId;
+        enviar(payload);
+      } catch {}
+    };
+
+    enviarUbicacion();
+    // Cada 10s normalmente; cada 6s mientras hay un viaje activo (mapa del cliente)
+    intervaloRef.current = setInterval(enviarUbicacion, servicioId ? 6000 : 10000);
+
+    return () => {
+      if (intervaloRef.current) clearInterval(intervaloRef.current);
+    };
+  }, [conectado, activo, uid, nombre, placa, enviar, servicioId]);
+
+  return { conectado };
+}
+
+// ═══ HOOK ESPECÍFICO: Seguimiento de un viaje activo (cliente ↔ conductor) ═══
+// Devuelve la ubicación de la otra parte. El cliente también envía su GPS.
+export function useTrackingViaje(uid, rol, servicioId, activo) {
+  const { conectado, enviar, onMensaje } = useWebSocket(uid, rol);
+  const [ubicacionPeer, setUbicacionPeer] = useState(null);
+  const intervaloRef = useRef(null);
+
+  const MIN_DELTA = 0.0003; // ~35 m: ignora micro-movimientos (evita parpadeo)
+  const movioPoco = (a, b) => a?.lat && Math.abs(a.lat - b.lat) < MIN_DELTA && Math.abs(a.lng - b.lng) < MIN_DELTA;
+
+  useEffect(() => {
+    if (!conectado || !servicioId || !activo) return;
+
+    enviar({ tipo: 'suscribir_servicio', servicioId });
+
+    const cleanupViaje = onMensaje('ubicacion_viaje', (data) => {
+      if (data.servicioId !== servicioId || data.rolEmisor === rol) return;
+      setUbicacionPeer((prev) => (movioPoco(prev, data) ? prev : { lat: data.lat, lng: data.lng, timestamp: data.timestamp }));
+    });
+
+    const cleanupSnap = onMensaje('ubicacion_viaje_snapshot', (data) => {
+      if (data.servicioId !== servicioId) return;
+      const peer = rol === 'cliente' ? data.conductor : data.cliente;
+      if (peer?.lat) {
+        setUbicacionPeer((prev) => (movioPoco(prev, peer) ? prev : peer));
+      }
+    });
+
+    return () => {
+      cleanupViaje();
+      cleanupSnap();
+    };
+  }, [conectado, servicioId, activo, enviar, onMensaje, rol]);
+
+  // El cliente envía su GPS mientras dura el viaje (por si se mueve del punto)
+  useEffect(() => {
+    if (!conectado || !servicioId || !activo || rol !== 'cliente') {
+      if (intervaloRef.current) clearInterval(intervaloRef.current);
+      return;
+    }
+
+    const enviarUbicacion = async () => {
+      try {
+        const Location = require('expo-location');
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') return;
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        enviar({
+          tipo: 'ubicacion_viaje',
+          servicioId,
+          lat: loc.coords.latitude,
+          lng: loc.coords.longitude,
         });
       } catch {}
     };
 
     enviarUbicacion();
-    intervaloRef.current = setInterval(enviarUbicacion, 10000); // Cada 10s via WS (antes era 60s via HTTP)
+    intervaloRef.current = setInterval(enviarUbicacion, 8000);
 
     return () => {
       if (intervaloRef.current) clearInterval(intervaloRef.current);
     };
-  }, [conectado, activo, uid, nombre, placa, enviar]);
+  }, [conectado, servicioId, activo, rol, enviar]);
 
-  return { conectado };
+  return { ubicacionPeer, conectado };
 }
 
 // ═══ HOOK ESPECÍFICO: Chat en tiempo real ═══

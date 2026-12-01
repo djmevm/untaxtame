@@ -249,6 +249,7 @@ router.put('/:servicioId/aceptar/:ofertaId', verifyToken, async (req, res) => {
       estado: 'aceptado',
       actualizadoEn: new Date().toISOString(),
     });
+    try { require('../services/websocket').notificarServicioPorId(servicioId); } catch (e) {}
 
     // Marcar conductor como no disponible
     await db.collection('usuarios').doc(oferta.conductorUid).update({ disponible: false });

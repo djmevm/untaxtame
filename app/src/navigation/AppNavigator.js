@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -6,6 +6,7 @@ import { Text, ActivityIndicator, View } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import CustomTabBar from '../components/CustomTabBar';
 import { useEnviarUbicacion } from '../hooks/useWebSocket';
+import api from '../config/api';
 
 // Bienvenida
 import BienvenidaScreen from '../screens/auth/BienvenidaScreen';
@@ -54,8 +55,30 @@ function ConductorTabs() {
   // Transmitir la ubicación del conductor por WebSocket (rastreo en tiempo
   // real del panel admin). Activo mientras el conductor esté disponible o
   // en servicio. Corre a nivel de las tabs, sin importar la pestaña abierta.
-  const activo = !!(perfil && (perfil.disponible || perfil.enServicio));
-  useEnviarUbicacion(perfil?.uid, perfil?.nombre, perfil?.placa, activo);
+  const [servicioActivoId, setServicioActivoId] = useState(null);
+
+  // Detectar el servicio activo para reenviar el GPS al cliente (mapa en vivo)
+  useEffect(() => {
+    if (!perfil?.uid) return;
+    let cancelado = false;
+    const cargar = async () => {
+      try {
+        const res = await api.get(`/services/activo/${perfil.uid}`);
+        if (!cancelado) setServicioActivoId(res.data?.tieneActivo ? res.data.servicio?.id || null : null);
+      } catch {
+        // Sin señal: se conserva el último valor para no cortar el rastreo
+      }
+    };
+    cargar();
+    const intervalo = setInterval(cargar, 20000);
+    return () => {
+      cancelado = true;
+      clearInterval(intervalo);
+    };
+  }, [perfil?.uid]);
+
+  const activo = !!(perfil && (perfil.disponible || perfil.enServicio || servicioActivoId));
+  useEnviarUbicacion(perfil?.uid, perfil?.nombre, perfil?.placa, activo, servicioActivoId);
 
   return (
     <Tab.Navigator

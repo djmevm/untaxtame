@@ -11,6 +11,7 @@ import BotonSOS from '../../components/BotonSOS';
 import AlertasConductores from '../../components/AlertasConductores';
 import ReconocimientoVozSOS from '../../components/ReconocimientoVozSOS';
 import { reproducirSonido } from '../../services/sonido';
+import MapaViajeConductor from '../../components/MapaViajeConductor';
 import useChatNotificacion from '../../hooks/useChatNotificacion';
 
 export default function MisServiciosScreen() {
@@ -267,6 +268,9 @@ export default function MisServiciosScreen() {
               <Text style={styles.activoTarifa}>💰 ${servicioActivo.tarifaAcordada.toLocaleString('es-CO')}</Text>
             )}
           </View>
+
+          {/* Mapa en vivo conductor ↔ cliente */}
+          <MapaViajeConductor servicioActivo={servicioActivo} />
 
           {/* Botón de navegación GPS al cliente */}
           {servicioActivo.ubicacionGPS ? (

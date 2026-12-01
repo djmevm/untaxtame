@@ -6,6 +6,7 @@ const verifyToken = require('../middleware/verifyToken');
 const verifyAdmin = require('../middleware/verifyAdmin');
 const { TARIFA_MINIMA } = require('../utils/tarifa');
 const { descontarComision } = require('./billetera');
+const { notificarServicioPorId } = require('../services/websocket');
 
 // Estados posibles: pendiente | aceptado | en_curso | conductor_en_sitio | completado | cancelado
 
@@ -165,6 +166,7 @@ router.put('/aceptar/:servicioId', verifyToken, async (req, res) => {
     // Marcar conductor como no disponible
     await db.collection('usuarios').doc(conductorUid).update({ disponible: false });
 
+    notificarServicioPorId(req.params.servicioId);
     res.json({ message: 'Servicio aceptado', servicioId: req.params.servicioId });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -189,6 +191,7 @@ router.put('/iniciar/:servicioId', verifyToken, async (req, res) => {
       actualizadoEn: new Date().toISOString(),
     });
 
+    notificarServicioPorId(req.params.servicioId);
     res.json({ message: 'Viaje iniciado' });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -223,6 +226,7 @@ router.put('/llegada/:servicioId', verifyToken, async (req, res) => {
       actualizadoEn: new Date().toISOString(),
     });
 
+    notificarServicioPorId(req.params.servicioId);
     res.json({ message: 'Llegada confirmada', gpsValidado });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -304,6 +308,7 @@ router.put('/completar/:servicioId', verifyToken, async (req, res) => {
       clientePago: clientePago !== undefined ? clientePago : null,
       metodoPagoConfirmado: metodoPagoConfirmado || data.metodoPago,
     });
+    notificarServicioPorId(req.params.servicioId);
 
     // Descontar comisión de la billetera del conductor
     let comisionResult = null;
@@ -456,6 +461,7 @@ router.put('/cancelar/:servicioId', verifyToken, async (req, res) => {
       penalizacionAplicada: penalizacionCliente || null,
       actualizadoEn: new Date().toISOString(),
     });
+    notificarServicioPorId(req.params.servicioId);
 
     // Liberar conductor
     if (data.conductorUid) {
@@ -819,7 +825,7 @@ router.get('/activo/:uid', verifyToken, async (req, res) => {
   try {
     const snapshot = await db.collection('servicios')
       .where('conductorUid', '==', req.params.uid)
-      .where('estado', 'in', ['aceptado', 'en_curso'])
+      .where('estado', 'in', ['aceptado', 'conductor_en_sitio', 'en_curso'])
       .limit(1)
       .get();
 

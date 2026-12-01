@@ -14,6 +14,7 @@ import OfertasRecibidas from '../../components/OfertasRecibidas';
 import ConductoresCercanos from '../../components/ConductoresCercanos';
 import MapaServicioActivo from '../../components/MapaServicioActivo';
 import useChatNotificacion from '../../hooks/useChatNotificacion';
+import useWebSocket from '../../hooks/useWebSocket';
 
 const { width } = Dimensions.get('window');
 
@@ -27,6 +28,7 @@ const ESTADO_CONFIG = {
   pendiente:          { color: '#FFC107', textColor: '#000', label: 'Buscando conductor...', icon: '🔍' },
   aceptado:           { color: '#1565C0', textColor: '#fff', label: '¡Conductor en camino!', icon: '🚕' },
   conductor_en_sitio: { color: '#FF9800', textColor: '#fff', label: '¡Conductor en el punto!', icon: '📍' },
+  en_curso:           { color: '#2E7D32', textColor: '#fff', label: 'Viaje en curso',         icon: '🛣️' },
   completado:         { color: '#2E7D32', textColor: '#fff', label: 'Servicio completado',   icon: '✅' },
   cancelado:          { color: '#E53935', textColor: '#fff', label: 'Servicio cancelado',    icon: '❌' },
 };
@@ -66,6 +68,19 @@ export default function PedirTaxiScreen() {
   const [ultimoViaje, setUltimoViaje] = useState(null);
 
   useClienteServicioListener(perfil?.uid);
+
+  // Cambios de estado en vivo (conductor aceptó / llegó / viaje iniciado) para el mapa
+  const { onMensaje: onMensajeWS, conectado: wsConectado } = useWebSocket(perfil?.uid, 'cliente');
+  useEffect(() => {
+    if (!wsConectado || !servicioActivo?.id) return;
+    return onMensajeWS('servicio_actualizado', (data) => {
+      if (data.servicio?.id !== servicioActivo.id) return;
+      setServicioActivo(data.servicio);
+      if (data.servicio.estado === 'completado') {
+        setTimeout(() => setMostrarCalificacion(true), 500);
+      }
+    });
+  }, [wsConectado, servicioActivo?.id, onMensajeWS]);
 
   // GPS del cliente — solo se activa al solicitar servicio (no periódico)
   useEffect(() => {
@@ -732,7 +747,7 @@ export default function PedirTaxiScreen() {
       )}
 
       {/* Chat y SOS — solo cuando hay conductor */}
-      {servicioActivo.conductorNombre && ['pendiente', 'aceptado', 'conductor_en_sitio'].includes(servicioActivo.estado) && (
+      {servicioActivo.conductorNombre && ['pendiente', 'aceptado', 'conductor_en_sitio', 'en_curso'].includes(servicioActivo.estado) && (
         <View style={styles.chatSOSRow}>
           <TouchableOpacity style={styles.btnChat} onPress={() => setMostrarChat(true)}>
             <Text style={styles.btnChatTexto}>💬 Chat con conductor</Text>

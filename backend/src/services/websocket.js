@@ -9,6 +9,10 @@ const clientes = new Map(); // uid → Set<ws>
 const conductoresActivos = new Map(); // uid → { lat, lng, nombre, placa, timestamp }
 const ultimaPersistencia = new Map(); // uid → timestamp (throttle de escrituras a Firestore)
 const INTERVALO_PERSISTIR_MS = 15000; // persistir en Firestore máx 1 vez cada 15s por conductor
+const trackingViajes = new Map(); // servicioId → { conductor, cliente, actualizadoEn }
+const ESTADOS_TRACKING = new Set(['aceptado', 'conductor_en_sitio', 'en_curso']);
+const CACHE_SERVICIO_MS = 10000;
+const cacheServicios = new Map(); // servicioId → { data, ts } (evita leer Firestore en cada tick GPS)
 
 function inicializarWebSocket(server) {
   const wss = new WebSocketServer({ server, path: '/ws' });
@@ -114,7 +118,17 @@ function manejarMensaje(ws, uid, rol, msg) {
             ultimaActividadEn: iso,
           }).catch(() => {});
         }
+
+        // Si va en un viaje, reenviar la posición al cliente del servicio
+        if (msg.servicioId) {
+          reenviarUbicacionViaje(uid, { servicioId: msg.servicioId, lat: msg.lat, lng: msg.lng });
+        }
       }
+      break;
+
+    case 'ubicacion_viaje':
+      // Ubicación de una de las partes (cliente o conductor) durante el viaje
+      reenviarUbicacionViaje(uid, msg);
       break;
 
     case 'chat_mensaje':
@@ -156,6 +170,14 @@ function manejarMensaje(ws, uid, rol, msg) {
     case 'suscribir_servicio':
       // Cliente se suscribe a actualizaciones de un servicio
       ws.servicioId = msg.servicioId;
+      // Enviar la última posición conocida para que el mapa no arranque vacío
+      if (msg.servicioId && trackingViajes.has(msg.servicioId)) {
+        ws.send(JSON.stringify({
+          tipo: 'ubicacion_viaje_snapshot',
+          servicioId: msg.servicioId,
+          ...trackingViajes.get(msg.servicioId),
+        }));
+      }
       break;
 
     case 'ping':
@@ -166,6 +188,65 @@ function manejarMensaje(ws, uid, rol, msg) {
       break;
   }
 }
+
+// ═══ TRACKING POR VIAJE ═══
+
+/**
+ * Devuelve el servicio solo si está en un estado de seguimiento y el uid
+ * es el cliente o el conductor de ese servicio (null en cualquier otro caso).
+ */
+async function validarParticipanteServicio(uid, servicioId) {
+  if (!servicioId || typeof servicioId !== 'string') return null;
+  try {
+    let entrada = cacheServicios.get(servicioId);
+    if (!entrada || Date.now() - entrada.ts > CACHE_SERVICIO_MS) {
+      const doc = await db.collection('servicios').doc(servicioId).get();
+      entrada = { data: doc.exists ? doc.data() : null, ts: Date.now() };
+      cacheServicios.set(servicioId, entrada);
+    }
+    const data = entrada.data;
+    if (!data) return null;
+    if (data.clienteUid !== uid && data.conductorUid !== uid) return null;
+    if (!ESTADOS_TRACKING.has(data.estado)) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function reenviarUbicacionViaje(uid, msg) {
+  const { servicioId, lat, lng } = msg || {};
+  if (!servicioId || typeof lat !== 'number' || typeof lng !== 'number') return;
+
+  validarParticipanteServicio(uid, servicioId).then((servicio) => {
+    if (!servicio) return;
+
+    const rolEmisor = servicio.conductorUid === uid ? 'conductor' : 'cliente';
+    const destinoUid = rolEmisor === 'conductor' ? servicio.clienteUid : servicio.conductorUid;
+
+    const actual = trackingViajes.get(servicioId) || {};
+    actual[rolEmisor] = { lat, lng, timestamp: Date.now() };
+    actual.actualizadoEn = Date.now();
+    trackingViajes.set(servicioId, actual);
+
+    if (!destinoUid) return;
+    enviarAUsuario(destinoUid, {
+      tipo: 'ubicacion_viaje',
+      servicioId,
+      rolEmisor,
+      lat,
+      lng,
+      timestamp: Date.now(),
+    });
+  }).catch(() => {});
+}
+
+// Limpieza de memoria: tracking viejo (> 6 h) y caché de servicios
+setInterval(() => {
+  const limite = Date.now() - 6 * 60 * 60 * 1000;
+  trackingViajes.forEach((v, id) => { if ((v.actualizadoEn || 0) < limite) trackingViajes.delete(id); });
+  cacheServicios.forEach((v, id) => { if (Date.now() - v.ts > 60000) cacheServicios.delete(id); });
+}, 10 * 60 * 1000).unref();
 
 // ═══ FUNCIONES DE BROADCAST ═══
 
@@ -255,6 +336,26 @@ function notificarServicioActualizado(uid, servicio) {
     tipo: 'servicio_actualizado',
     servicio,
   });
+  if (servicio?.id) {
+    cacheServicios.delete(servicio.id);
+    if (servicio.estado === 'completado' || servicio.estado === 'cancelado') {
+      trackingViajes.delete(servicio.id);
+    }
+  }
+}
+
+/**
+ * Releer un servicio y avisar por WebSocket a su cliente y su conductor
+ * (para que el mapa en vivo cambie de estado al instante). Nunca lanza error.
+ */
+function notificarServicioPorId(servicioId) {
+  if (!servicioId) return;
+  db.collection('servicios').doc(servicioId).get().then((doc) => {
+    if (!doc.exists) return;
+    const servicio = { id: doc.id, ...doc.data() };
+    if (servicio.clienteUid) notificarServicioActualizado(servicio.clienteUid, servicio);
+    if (servicio.conductorUid) notificarServicioActualizado(servicio.conductorUid, servicio);
+  }).catch(() => {});
 }
 
 /**
@@ -286,6 +387,7 @@ module.exports = {
   notificarEmergencia,
   notificarCodigoRadio,
   notificarServicioActualizado,
+  notificarServicioPorId,
   obtenerUbicacionesConductores,
   obtenerEstadisticas,
 };
