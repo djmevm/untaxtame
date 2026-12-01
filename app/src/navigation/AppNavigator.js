@@ -68,7 +68,12 @@ function ConductorTabs() {
     const cargar = async () => {
       try {
         const res = await api.get(`/services/activo/${perfil.uid}`);
-        if (!cancelado) setServicioActivo(res.data?.tieneActivo ? res.data.servicio || null : null);
+        if (cancelado) return;
+        const nuevo = res.data?.tieneActivo ? res.data.servicio || null : null;
+        // Solo actualizar si cambió el servicio o su estado (evita redibujar las pestañas cada 15 s)
+        setServicioActivo((prev) => (
+          (prev?.id || null) === (nuevo?.id || null) && prev?.estado === nuevo?.estado ? prev : nuevo
+        ));
       } catch {
         // Sin señal: se conserva el último valor para no cortar el rastreo
       }

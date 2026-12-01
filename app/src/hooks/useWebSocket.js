@@ -48,10 +48,9 @@ export default function useWebSocket(uid, rol = 'cliente') {
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          // No guardar en state mensajes de alta frecuencia (evita parpadeo de UI)
-          if (data.tipo !== 'ubicacion_viaje' && data.tipo !== 'ubicacion_viaje_snapshot') {
-            setUltimoMensaje(data);
-          }
+          // No guardar cada mensaje en state: el servidor emite ubicaciones cada 3 s y
+          // cada setState volvía a dibujar toda la pantalla (parpadeo). Nadie usa
+          // `ultimoMensaje`; los componentes se enteran por onMensaje (listeners).
 
           // Notificar a listeners registrados para este tipo
           const listeners = listenersRef.current.get(data.tipo);

@@ -4,6 +4,7 @@
     "slug": "untaxtame",
     "version": "2.10.0",
     "orientation": "portrait",
+    "backgroundColor": "#f5f5f5",
     "icon": "./assets/icon_adaptive.jpg",
     "userInterfaceStyle": "light",
     "splash": {
