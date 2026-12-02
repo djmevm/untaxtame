@@ -7,7 +7,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import api from '../config/api';
 
-export default function ChatServicio({ servicioId, visible, onCerrar }) {
+function ChatServicio({ servicioId, visible, onCerrar }) {
   const { perfil } = useAuth();
   const [mensajes, setMensajes] = useState([]);
   const [texto, setTexto] = useState('');
@@ -20,7 +20,12 @@ export default function ChatServicio({ servicioId, visible, onCerrar }) {
     if (!servicioId) return;
     try {
       const res = await api.get(`/chat/${servicioId}/mensajes`);
-      setMensajes(res.data);
+      // Solo actualizar si hay mensajes nuevos (evita redibujar y perder el foco del teclado)
+      setMensajes((prev) => {
+        const nuevo = res.data || [];
+        const igual = prev.length === nuevo.length && prev[prev.length - 1]?.id === nuevo[nuevo.length - 1]?.id;
+        return igual ? prev : nuevo;
+      });
     } catch {}
     finally { setCargandoInicial(false); }
   }, [servicioId]);
@@ -29,7 +34,7 @@ export default function ChatServicio({ servicioId, visible, onCerrar }) {
     if (visible && servicioId) {
       setCargandoInicial(true);
       cargarMensajes();
-      intervaloRef.current = setInterval(cargarMensajes, 60000);
+      intervaloRef.current = setInterval(cargarMensajes, 4000); // chat abierto: casi en tiempo real
     } else {
       if (intervaloRef.current) {
         clearInterval(intervaloRef.current);
@@ -61,7 +66,7 @@ export default function ChatServicio({ servicioId, visible, onCerrar }) {
   const esMio = (msg) => msg.uid === perfil?.uid;
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onCerrar}>
+    <Modal visible={visible} animationType="slide" onRequestClose={onCerrar} statusBarTranslucent>
       <View style={styles.container}>
         {/* Header */}
         <View style={styles.header}>
@@ -133,12 +138,15 @@ export default function ChatServicio({ servicioId, visible, onCerrar }) {
   );
 }
 
+// Los padres se redibujan seguido (mapas, GPS); el chat solo debe redibujarse si cambia el servicio o la visibilidad
+export default React.memo(ChatServicio, (a, b) => a.servicioId === b.servicioId && a.visible === b.visible);
+
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F8FAFC' },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     backgroundColor: '#fff', paddingHorizontal: 16, paddingVertical: 14,
-    paddingTop: Platform.OS === 'ios' ? 54 : 14,
+    paddingTop: Platform.OS === 'ios' ? 54 : 40,
     borderBottomWidth: 1, borderBottomColor: '#eee',
   },
   btnCerrar: {
