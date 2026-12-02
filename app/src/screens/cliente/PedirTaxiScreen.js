@@ -114,7 +114,7 @@ export default function PedirTaxiScreen() {
 
     const verificar = async () => {
       try {
-        const res = await api.get(`/services/historial/${perfil?.uid}/cliente`);
+        const res = await api.get(`/services/historial/${perfil?.uid}/cliente?limit=5`);
         const actual = res.data.find(s => s.id === servicioActivo.id);
         if (actual && actual.estado !== servicioActivo.estado) {
           setServicioActivo(actual);

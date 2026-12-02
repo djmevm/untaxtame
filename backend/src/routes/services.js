@@ -571,11 +571,16 @@ router.get('/historial/:uid/:rol', verifyToken, async (req, res) => {
   const { uid, rol } = req.params;
   const campo = rol === 'conductor' ? 'conductorUid' : 'clienteUid';
 
+  // ?limit=N (opcional) — los sondeos frecuentes de la app piden pocos registros;
+  // sin limit se devuelve todo (compatibilidad con versiones anteriores de la app)
+  const limite = Math.min(parseInt(req.query.limit, 10) || 0, 500);
+
   try {
-    const snapshot = await db.collection('servicios')
+    let consulta = db.collection('servicios')
       .where(campo, '==', uid)
-      .orderBy('creadoEn', 'desc')
-      .get();
+      .orderBy('creadoEn', 'desc');
+    if (limite > 0) consulta = consulta.limit(limite);
+    const snapshot = await consulta.get();
 
     const servicios = snapshot.docs.map(d => d.data());
     res.json(servicios);

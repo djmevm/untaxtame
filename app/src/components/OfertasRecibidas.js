@@ -8,6 +8,7 @@ export default function OfertasRecibidas({ servicioId, onAceptar }) {
   const [cargando, setCargando] = useState(true);
   const [aceptando, setAceptando] = useState(null);
   const cantidadAnterior = useRef(0);
+  const firmaRef = useRef('');
 
   const cargarOfertas = async () => {
     try {
@@ -16,7 +17,12 @@ export default function OfertasRecibidas({ servicioId, onAceptar }) {
         reproducirSonido();
       }
       cantidadAnterior.current = res.data.length;
-      setOfertas(res.data);
+      // Sondeo cada 5 s: solo redibujar si cambió algo (evita parpadeo)
+      const firma = res.data.map(o => `${o.id}:${o.estado}:${o.monto}`).join('|');
+      if (firma !== firmaRef.current) {
+        firmaRef.current = firma;
+        setOfertas(res.data);
+      }
     } catch {}
     finally { setCargando(false); }
   };

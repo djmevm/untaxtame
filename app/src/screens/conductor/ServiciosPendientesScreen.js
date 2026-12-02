@@ -20,6 +20,7 @@ import { reproducirSonido } from '../../services/sonido';
 export default function ServiciosPendientesScreen() {
   const { perfil } = useAuth();
   const navigation = useNavigation();
+  const firmaPendientesRef = React.useRef('');
   const [servicios, setServicios] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -49,7 +50,7 @@ export default function ServiciosPendientesScreen() {
       }
       const servicioActivoGPS = await Location.hasServicesEnabledAsync();
       const ok = status === 'granted' && servicioActivoGPS;
-      setGpsOk(ok);
+      setGpsOk(ok); // React ignora el setState si el valor no cambió
       return ok;
     } catch {
       setGpsOk(false);
@@ -70,7 +71,12 @@ export default function ServiciosPendientesScreen() {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') return;
         const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        if (activo) setMiUbicacion({ lat: loc.coords.latitude, lng: loc.coords.longitude });
+        if (!activo) return;
+        const nueva = { lat: loc.coords.latitude, lng: loc.coords.longitude };
+        // Solo redibujar la lista (con sus mini-mapas) si se movió más de ~100 m
+        setMiUbicacion(prev => (
+          prev && Math.abs(prev.lat - nueva.lat) < 0.001 && Math.abs(prev.lng - nueva.lng) < 0.001 ? prev : nueva
+        ));
       } catch {}
     };
     obtener();
@@ -93,7 +99,10 @@ export default function ServiciosPendientesScreen() {
   const verificarServicioActivo = async () => {
     try {
       const res = await api.get(`/services/activo/${perfil?.uid}`);
-      setServicioActivo(res.data.tieneActivo ? res.data.servicio : null);
+      const nuevo = res.data.tieneActivo ? res.data.servicio : null;
+      setServicioActivo(prev => (
+        (prev?.id || null) === (nuevo?.id || null) && prev?.estado === nuevo?.estado ? prev : nuevo
+      ));
       return res.data.tieneActivo;
     } catch {
       return false;
@@ -117,7 +126,12 @@ export default function ServiciosPendientesScreen() {
       await verificarServicioActivo();
       const res = await api.get('/services/pendientes');
       const pendientes = res.data.filter(s => s.estado === 'pendiente');
-      setServicios(pendientes);
+      // Solo redibujar la lista (y sus mini-mapas) si cambió
+      const firma = pendientes.map(s => `${s.id}:${s.totalOfertas || 0}`).join('|');
+      if (firma !== firmaPendientesRef.current) {
+        firmaPendientesRef.current = firma;
+        setServicios(pendientes);
+      }
       setNuevos(0);
     } catch (err) {
       setError(err.response?.data?.error || err.message);

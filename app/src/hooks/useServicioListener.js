@@ -12,7 +12,7 @@ export function useClienteServicioListener(clienteUid) {
 
     const intervalo = setInterval(async () => {
       try {
-        const res = await api.get(`/services/historial/${clienteUid}/cliente`);
+        const res = await api.get(`/services/historial/${clienteUid}/cliente?limit=3`);
         if (!res.data.length) return;
 
         const ultimo = res.data[0];
@@ -74,7 +74,7 @@ export function useConductorOfertaAceptada(conductorUid, onOfertaAceptada) {
 
     const verificar = async () => {
       try {
-        const res = await api.get(`/services/historial/${conductorUid}/conductor`);
+        const res = await api.get(`/services/historial/${conductorUid}/conductor?limit=3`);
         const activo = res.data.find(s => s.estado === 'aceptado');
 
         if (activo && activo.id !== servicioAnterior.current) {
@@ -83,7 +83,16 @@ export function useConductorOfertaAceptada(conductorUid, onOfertaAceptada) {
           Alert.alert(
             '🎉 ¡Oferta aceptada!',
             `${activo.clienteNombre} aceptó tu oferta.\n\n📍 Origen: ${activo.origen}\n🏁 Destino: ${activo.destino}\n💰 Tarifa: $${activo.tarifaAcordada?.toLocaleString('es-CO') || '---'}`,
-            [{ text: 'Ir al servicio', onPress: () => onOfertaAceptada && onOfertaAceptada(activo) }]
+            [{
+              text: 'Ir al servicio',
+              onPress: () => {
+                try {
+                  const { navigationRef } = require('../navigation/AppNavigator');
+                  if (navigationRef?.isReady()) navigationRef.navigate('MisServicios');
+                } catch {}
+                if (onOfertaAceptada) onOfertaAceptada(activo);
+              },
+            }]
           );
         }
       } catch {}

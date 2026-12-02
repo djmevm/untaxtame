@@ -40,6 +40,14 @@ export default function MisServiciosScreen() {
   };
 
   const servicioActivoAnterior = React.useRef(null);
+  const firmaRef = React.useRef('');
+  const [procesando, setProcesando] = useState(false);
+
+  // Cambiar el estado en pantalla al instante (sin esperar al servidor)
+  const actualizarLocal = (id, cambios) => {
+    setServicios(prev => prev.map(s => (s.id === id ? { ...s, ...cambios } : s)));
+    firmaRef.current = '';
+  };
 
   // Notificar mensajes de chat cuando el chat está cerrado
   const servicioActivoParaChat = servicios.find(function(s) { return ['aceptado', 'conductor_en_sitio', 'en_curso'].includes(s.estado); });
@@ -47,23 +55,19 @@ export default function MisServiciosScreen() {
 
   const cargar = async () => {
     try {
-      const res = await api.get(`/services/historial/${perfil?.uid}/conductor`);
-      const nuevos = res.data;
-      
-      // Detectar si hay un nuevo servicio aceptado
+      // Solo los últimos 30: el historial completo hacía lenta cada recarga
+      const res = await api.get(`/services/historial/${perfil?.uid}/conductor?limit=30`);
+      const nuevos = res.data || [];
+      // El aviso "¡Oferta aceptada!" lo muestra useConductorOfertaAceptada (evita alertas dobles)
       const activoNuevo = nuevos.find(s => s.estado === 'aceptado');
-      if (activoNuevo && !servicioActivoAnterior.current) {
-        // Nuevo servicio aceptado — el cliente aceptó la oferta
-        reproducirSonido();
-        Alert.alert(
-          '🎉 ¡Oferta aceptada!',
-          `${activoNuevo.clienteNombre} aceptó tu oferta.\n\n📍 ${activoNuevo.origen}\n🏁 ${activoNuevo.destino}${activoNuevo.tarifaAcordada ? `\n💰 $${activoNuevo.tarifaAcordada.toLocaleString('es-CO')}` : ''}`,
-          [{ text: '¡Vamos!' }]
-        );
-      }
       servicioActivoAnterior.current = activoNuevo?.id || null;
-      
-      setServicios(nuevos);
+
+      // No redibujar (ni el mapa) si nada cambió — evita el parpadeo
+      const firma = nuevos.map(s => `${s.id}:${s.estado}:${s.actualizadoEn || ''}:${s.clientePago}`).join('|');
+      if (firma !== firmaRef.current) {
+        firmaRef.current = firma;
+        setServicios(nuevos);
+      }
       cargarPagosPendientes();
     } catch {}
     finally { setCargando(false); setRefreshing(false); }
@@ -219,43 +223,56 @@ export default function MisServiciosScreen() {
 
   if (cargando) return <ActivityIndicator style={{ flex: 1 }} size="large" color="#FFC107" />;
 
-  const confirmarLlegada = async () => {
+  // Ubicación rápida: la última conocida (instantánea) o una lectura con tope de 4 s.
+  // Antes se pedía precisión "High", que podía tardar 10-30 s con mala señal.
+  const ubicacionRapida = async () => {
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') return Alert.alert('Permiso requerido', 'Necesitamos tu ubicación para confirmar la llegada');
-      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-      await api.put(`/services/llegada/${servicioActivo.id}`, {
-        conductorUid: perfil.uid,
-        ubicacionConductor: { lat: loc.coords.latitude, lng: loc.coords.longitude },
-      });
-      reproducirSonido();
-      Alert.alert('📍 Llegada confirmada', 'El cliente ha sido notificado de tu llegada.');
-      cargar();
-    } catch (err) {
-      Alert.alert('Error', err.response?.data?.error || 'No se pudo confirmar la llegada');
+      const ultima = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
+      if (ultima) return { lat: ultima.coords.latitude, lng: ultima.coords.longitude };
+    } catch {}
+    try {
+      const loc = await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000)),
+      ]);
+      return { lat: loc.coords.latitude, lng: loc.coords.longitude };
+    } catch {
+      return null;
     }
   };
 
+  const confirmarLlegada = async () => {
+    if (procesando) return;
+    const servicio = servicioActivo;
+    setProcesando(true);
+    actualizarLocal(servicio.id, { estado: 'conductor_en_sitio' });
+    reproducirSonido();
+    try {
+      const ubicacionConductor = await ubicacionRapida();
+      await api.put(`/services/llegada/${servicio.id}`, { conductorUid: perfil.uid, ubicacionConductor });
+    } catch (err) {
+      actualizarLocal(servicio.id, { estado: 'aceptado' });
+      Alert.alert('Error', err.response?.data?.error || 'No se pudo confirmar la llegada. Revisa tu señal e intenta de nuevo.');
+    } finally {
+      setProcesando(false);
+    }
+  };
+
+  // Un toque: el botón ya dice "El pasajero subió"; sin diálogos extra
   const iniciarViaje = async () => {
-    Alert.alert(
-      '🚗 ¿Iniciar viaje?',
-      `¿El pasajero ${servicioActivo.clienteNombre} ya subió al taxi?`,
-      [
-        { text: 'No', style: 'cancel' },
-        {
-          text: 'Sí, iniciamos', onPress: async () => {
-            try {
-              await api.put(`/services/iniciar/${servicioActivo.id}`, { conductorUid: perfil.uid });
-              reproducirSonido();
-              Alert.alert('🚗 Viaje iniciado', '¡Buen viaje! Completa el servicio al llegar al destino.');
-              cargar();
-            } catch (err) {
-              Alert.alert('Error', err.response?.data?.error || 'No se pudo iniciar el viaje');
-            }
-          }
-        },
-      ]
-    );
+    if (procesando) return;
+    const servicio = servicioActivo;
+    setProcesando(true);
+    actualizarLocal(servicio.id, { estado: 'en_curso' });
+    reproducirSonido();
+    try {
+      await api.put(`/services/iniciar/${servicio.id}`, { conductorUid: perfil.uid });
+    } catch (err) {
+      actualizarLocal(servicio.id, { estado: 'conductor_en_sitio' });
+      Alert.alert('Error', err.response?.data?.error || 'No se pudo iniciar el viaje. Revisa tu señal e intenta de nuevo.');
+    } finally {
+      setProcesando(false);
+    }
   };
 
   return (
@@ -342,13 +359,13 @@ export default function MisServiciosScreen() {
               <Text style={styles.btnChatTexto}>💬 Chat</Text>
             </TouchableOpacity>
             {servicioActivo.estado === 'aceptado' && (
-              <TouchableOpacity style={styles.btnLlegue} onPress={confirmarLlegada}>
+              <TouchableOpacity style={[styles.btnLlegue, procesando && { opacity: 0.6 }]} onPress={confirmarLlegada} disabled={procesando}>
                 <Text style={styles.btnLlegueTexto}>📍 Llegué</Text>
               </TouchableOpacity>
             )}
             {servicioActivo.estado === 'conductor_en_sitio' && (
-              <TouchableOpacity style={styles.btnIniciar} onPress={iniciarViaje}>
-                <Text style={styles.btnIniciarTexto}>🚗 Iniciar viaje</Text>
+              <TouchableOpacity style={[styles.btnIniciar, procesando && { opacity: 0.6 }]} onPress={iniciarViaje} disabled={procesando}>
+                <Text style={styles.btnIniciarTexto}>🚗 Pasajero subió — Iniciar</Text>
               </TouchableOpacity>
             )}
             {servicioActivo.estado === 'en_curso' && (
