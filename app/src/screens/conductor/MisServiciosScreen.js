@@ -13,6 +13,7 @@ import AlertasConductores from '../../components/AlertasConductores';
 import ReconocimientoVozSOS from '../../components/ReconocimientoVozSOS';
 import { reproducirSonido } from '../../services/sonido';
 import MapaViajeConductor from '../../components/MapaViajeConductor';
+import useWebSocket from '../../hooks/useWebSocket';
 import useChatNotificacion from '../../hooks/useChatNotificacion';
 
 export default function MisServiciosScreen() {
@@ -72,6 +73,21 @@ export default function MisServiciosScreen() {
     } catch {}
     finally { setCargando(false); setRefreshing(false); }
   };
+
+  // Cambios de estado en vivo (llegada automática por GPS, cancelación del cliente, etc.)
+  const { onMensaje: onMensajeWS, conectado: wsConectado } = useWebSocket(perfil?.uid, 'conductor');
+  useEffect(() => {
+    if (!wsConectado) return;
+    return onMensajeWS('servicio_actualizado', (data) => {
+      const s = data.servicio;
+      if (!s?.id) return;
+      setServicios(prev => {
+        if (!prev.some(x => x.id === s.id)) return prev;
+        return prev.map(x => (x.id === s.id ? { ...x, ...s } : x));
+      });
+      firmaRef.current = '';
+    });
+  }, [wsConectado, onMensajeWS]);
 
   // Al entrar a la pestaña (p. ej. redirigido al aceptar el cliente), recargar el servicio
   useFocusEffect(
@@ -251,6 +267,8 @@ export default function MisServiciosScreen() {
       const ubicacionConductor = await ubicacionRapida();
       await api.put(`/services/llegada/${servicio.id}`, { conductorUid: perfil.uid, ubicacionConductor });
     } catch (err) {
+      // Si el servidor ya tiene otro estado (p. ej. llegada automática), sincronizar sin asustar al conductor
+      if (err.response?.status === 400) { cargar(); return; }
       actualizarLocal(servicio.id, { estado: 'aceptado' });
       Alert.alert('Error', err.response?.data?.error || 'No se pudo confirmar la llegada. Revisa tu señal e intenta de nuevo.');
     } finally {

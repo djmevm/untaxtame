@@ -207,6 +207,10 @@ router.put('/llegada/:servicioId', verifyToken, async (req, res) => {
 
     const data = doc.data();
     if (data.conductorUid !== conductorUid) return res.status(403).json({ error: 'No eres el conductor de este servicio' });
+    // Ya marcado (p. ej. por la llegada automática por GPS): responder OK sin repetir avisos
+    if (data.estado === 'conductor_en_sitio') {
+      return res.json({ message: 'Llegada ya confirmada', yaConfirmada: true, gpsValidado: !!data.gpsValidadoLlegada });
+    }
     if (!['aceptado', 'en_curso'].includes(data.estado)) return res.status(400).json({ error: 'El servicio no está en un estado válido para confirmar llegada' });
 
     // Validar GPS: si el cliente tiene ubicación, verificar que el conductor esté cerca (500m)
