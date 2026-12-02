@@ -962,6 +962,29 @@ async function crearServicioWhatsApp(telefono, datos) {
   const { v4: uuidv4 } = require('uuid');
 
   try {
+    // Un cliente solo puede tener UN servicio en proceso a la vez (evita que dos
+    // taxistas lleguen al mismo punto). Los programados no cuentan.
+    if (!programado) {
+      const previos = await db.collection('servicios').where('clienteUid', '==', `whatsapp_${telefono}`).get();
+      const ACTIVOS = ['pendiente', 'aceptado', 'conductor_en_sitio', 'en_curso'];
+      const activo = previos.docs
+        .map((d) => d.data())
+        .filter((s) => ACTIVOS.includes(s.estado))
+        .sort((a, b) => String(b.creadoEn).localeCompare(String(a.creadoEn)))[0];
+      if (activo) {
+        if (activo.estado === 'pendiente') {
+          // Sigue buscando conductor: dejar que elija entre las ofertas de ese mismo servicio
+          setEstado(telefono, 'servicio_activo', { servicioId: activo.id, nombre });
+          return '⚠️ *Ya tienes un taxi solicitado.*\n\n' +
+            'Solo puedes pedir un taxi a la vez. Estamos buscando conductor para tu solicitud y te llegarán las ofertas en un momento. ⏳\n\n' +
+            '_Si ya no lo necesitas, responde *0* para cancelar._';
+        }
+        return '⚠️ *Ya tienes un taxi en camino.*\n\n' +
+          `Tu conductor *${activo.conductorNombre || ''}* (placa ${activo.conductorPlaca || 'N/D'}) ya fue asignado. ` +
+          'Solo puedes pedir otro taxi cuando termine este servicio. 🚕';
+      }
+    }
+
     const servicioId = uuidv4();
     // Usar el nombre real del perfil de WhatsApp si está disponible.
     const est = getEstado(telefono);
@@ -1118,32 +1141,52 @@ async function enviarOfertaWhatsApp(telefono, datos) {
   await enviarMensaje(telefono, msg);
 }
 
+const aceptandoOferta = new Set(); // teléfonos con una aceptación en curso
+
 // Aceptar oferta desde WhatsApp
 async function aceptarOfertaDesdeWhatsApp(telefono, ofertaData) {
   const { ofertaId, servicioId } = ofertaData;
 
+  // Candado por teléfono: si el cliente escribe dos números seguidos, solo se procesa el primero
+  if (aceptandoOferta.has(telefono)) return;
+  aceptandoOferta.add(telefono);
+
   try {
     const servicioRef = db.collection('servicios').doc(servicioId);
-    const servicioDoc = await servicioRef.get();
-
-    if (!servicioDoc.exists || servicioDoc.data().estado !== 'pendiente') {
-      await enviarMensaje(telefono, '⚠️ Este servicio ya no está disponible.');
-      limpiarEstado(telefono);
-      return;
-    }
-
     const ofertaRef = db.collection('servicios').doc(servicioId).collection('ofertas').doc(ofertaId);
-    const ofertaDoc = await ofertaRef.get();
 
-    if (!ofertaDoc.exists) {
-      await enviarMensaje(telefono, '⚠️ Esta oferta ya no está disponible.');
+    // Transacción: solo UNA oferta puede quedar aceptada para el servicio
+    const resultado = await db.runTransaction(async (tx) => {
+      const sDoc = await tx.get(servicioRef);
+      if (!sDoc.exists || sDoc.data().estado !== 'pendiente') return { ok: false, motivo: 'servicio' };
+      const oDoc = await tx.get(ofertaRef);
+      if (!oDoc.exists) return { ok: false, motivo: 'oferta' };
+      const o = oDoc.data();
+      tx.update(ofertaRef, { estado: 'aceptada' });
+      tx.update(servicioRef, {
+        conductorUid: o.conductorUid,
+        conductorNombre: o.conductorNombre,
+        conductorPlaca: o.conductorPlaca,
+        conductorCelular: o.conductorCelular,
+        tarifaAcordada: o.monto,
+        estado: 'aceptado',
+        actualizadoEn: new Date().toISOString(),
+      });
+      return { ok: true, oferta: o, servicio: sDoc.data() };
+    });
+
+    if (!resultado.ok) {
+      if (resultado.motivo === 'oferta') {
+        await enviarMensaje(telefono, '⚠️ Esta oferta ya no está disponible.');
+      } else {
+        await enviarMensaje(telefono, '⚠️ Este servicio ya no está disponible. Si ya elegiste un taxista, él va en camino. 🚕');
+        limpiarEstado(telefono);
+      }
       return;
     }
 
-    const oferta = ofertaDoc.data();
-
-    // Marcar oferta como aceptada
-    await ofertaRef.update({ estado: 'aceptada' });
+    const oferta = resultado.oferta;
+    const servicioDoc = { data: () => resultado.servicio };
 
     // Rechazar las demás ofertas
     const todasOfertas = await db.collection('servicios').doc(servicioId).collection('ofertas').get();
@@ -1152,17 +1195,6 @@ async function aceptarOfertaDesdeWhatsApp(telefono, ofertaData) {
       if (doc.id !== ofertaId) batch.update(doc.ref, { estado: 'rechazada' });
     });
     await batch.commit();
-
-    // Actualizar servicio con el conductor
-    await servicioRef.update({
-      conductorUid: oferta.conductorUid,
-      conductorNombre: oferta.conductorNombre,
-      conductorPlaca: oferta.conductorPlaca,
-      conductorCelular: oferta.conductorCelular,
-      tarifaAcordada: oferta.monto,
-      estado: 'aceptado',
-      actualizadoEn: new Date().toISOString(),
-    });
 
     // Marcar conductor como no disponible
     await db.collection('usuarios').doc(oferta.conductorUid).update({ disponible: false });
@@ -1204,6 +1236,8 @@ async function aceptarOfertaDesdeWhatsApp(telefono, ofertaData) {
   } catch (e) {
     console.error('[WA] Error aceptando oferta:', e.message);
     await enviarMensaje(telefono, '⚠️ Error al aceptar. Intenta de nuevo respondiendo *SI*.');
+  } finally {
+    aceptandoOferta.delete(telefono);
   }
 }
 

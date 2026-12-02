@@ -218,27 +218,35 @@ router.put('/:servicioId/aceptar/:ofertaId', verifyToken, async (req, res) => {
 
   try {
     const servicioRef = db.collection('servicios').doc(servicioId);
-    const servicioDoc = await servicioRef.get();
-
-    if (!servicioDoc.exists) {
-      return res.status(404).json({ error: 'Servicio no encontrado' });
-    }
-    if (servicioDoc.data().estado !== 'pendiente') {
-      return res.status(400).json({ error: 'El servicio ya no está disponible' });
-    }
-
     const ofertaRef = db.collection('servicios').doc(servicioId)
       .collection('ofertas').doc(ofertaId);
-    const ofertaDoc = await ofertaRef.get();
 
-    if (!ofertaDoc.exists) {
-      return res.status(404).json({ error: 'Oferta no encontrada' });
+    // Transacción: solo UNA oferta puede quedar aceptada para el servicio
+    const resultado = await db.runTransaction(async (tx) => {
+      const sDoc = await tx.get(servicioRef);
+      if (!sDoc.exists) return { error: 404, mensaje: 'Servicio no encontrado' };
+      if (sDoc.data().estado !== 'pendiente') return { error: 400, mensaje: 'El servicio ya no está disponible' };
+      const oDoc = await tx.get(ofertaRef);
+      if (!oDoc.exists) return { error: 404, mensaje: 'Oferta no encontrada' };
+      const o = oDoc.data();
+      tx.update(ofertaRef, { estado: 'aceptada' });
+      tx.update(servicioRef, {
+        conductorUid: o.conductorUid,
+        conductorNombre: o.conductorNombre,
+        conductorPlaca: o.conductorPlaca,
+        conductorCelular: o.conductorCelular,
+        tarifaAcordada: o.monto,
+        estado: 'aceptado',
+        actualizadoEn: new Date().toISOString(),
+      });
+      return { oferta: o, servicio: sDoc.data() };
+    });
+
+    if (resultado.error) {
+      return res.status(resultado.error).json({ error: resultado.mensaje });
     }
-
-    const oferta = ofertaDoc.data();
-
-    // Marcar oferta como aceptada
-    await ofertaRef.update({ estado: 'aceptada' });
+    const oferta = resultado.oferta;
+    const servicioDoc = { data: () => resultado.servicio };
 
     // Rechazar las demás ofertas
     const todasOfertas = await db.collection('servicios').doc(servicioId)
@@ -252,16 +260,6 @@ router.put('/:servicioId/aceptar/:ofertaId', verifyToken, async (req, res) => {
     });
     await batch.commit();
 
-    // Actualizar servicio con el conductor y la tarifa acordada
-    await servicioRef.update({
-      conductorUid: oferta.conductorUid,
-      conductorNombre: oferta.conductorNombre,
-      conductorPlaca: oferta.conductorPlaca,
-      conductorCelular: oferta.conductorCelular,
-      tarifaAcordada: oferta.monto,
-      estado: 'aceptado',
-      actualizadoEn: new Date().toISOString(),
-    });
     try { require('../services/websocket').notificarServicioPorId(servicioId); } catch (e) {}
 
     // Marcar conductor como no disponible
