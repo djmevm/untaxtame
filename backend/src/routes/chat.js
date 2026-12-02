@@ -69,6 +69,19 @@ router.post('/:servicioId/mensaje', verifyToken, async (req, res) => {
       ultimoMensajeEn: new Date().toISOString(),
     });
 
+    // Push a la otra parte del servicio (si es un servicio de la app)
+    try {
+      const destino = servicio.clienteUid === uid ? servicio.conductorUid : servicio.clienteUid;
+      if (destino && destino !== uid && !String(destino).startsWith('whatsapp_')) {
+        const { enviarPushAUsuario } = require('../services/pushNotifications');
+        enviarPushAUsuario(destino, {
+          titulo: `💬 ${nombre || 'Nuevo mensaje'}`,
+          cuerpo: texto.trim().substring(0, 80),
+          datos: { tipo: 'chat_mensaje', servicioId },
+        });
+      }
+    } catch (e) {}
+
     res.status(201).json({ message: 'Mensaje enviado', mensaje });
   } catch (err) {
     res.status(500).json({ error: err.message });
