@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
+import { NavigationContainer, createNavigationContainerRef, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Text, ActivityIndicator, View } from 'react-native';
+import { Text, ActivityIndicator, View, StatusBar } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import CustomTabBar from '../components/CustomTabBar';
 import { useEnviarUbicacion } from '../hooks/useWebSocket';
@@ -32,6 +33,8 @@ import ViajesProgramadosScreen from '../screens/conductor/ViajesProgramadosScree
 import PerfilConductorScreen from '../screens/conductor/PerfilConductorScreen';
 
 export const navigationRef = createNavigationContainerRef();
+// Fondo de navegación igual al de las pantallas (evita destellos blancos al cambiar de pestaña)
+const TEMA = { ...DefaultTheme, colors: { ...DefaultTheme.colors, background: '#f5f5f5' } };
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
@@ -146,6 +149,7 @@ function AuthStack() {
 
 export default function AppNavigator() {
   const { usuario, perfil, cargando } = useAuth();
+  const insets = useSafeAreaInsets();
   const [bienvenidaVista, setBienvenidaVista] = useState(false);
 
   // Siempre mostrar bienvenida primero al abrir la app
@@ -162,15 +166,21 @@ export default function AppNavigator() {
     );
   }
 
+  // Franja superior fija y del mismo color de la app: el contenido ya no se dibuja
+  // debajo de la barra de estado (hora, batería). En Android 15 (Samsung A17) esa
+  // barra es transparente y cualquier redibujado del contenido se veía como parpadeo.
   return (
-    <NavigationContainer ref={navigationRef}>
-      {!usuario ? (
-        <AuthStack />
-      ) : perfil?.rol === 'conductor' ? (
-        <ConductorTabs />
-      ) : (
-        <ClienteTabs />
-      )}
-    </NavigationContainer>
+    <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: '#f5f5f5' }}>
+      <StatusBar barStyle="dark-content" backgroundColor="#f5f5f5" />
+      <NavigationContainer ref={navigationRef} theme={TEMA}>
+        {!usuario ? (
+          <AuthStack />
+        ) : perfil?.rol === 'conductor' ? (
+          <ConductorTabs />
+        ) : (
+          <ClienteTabs />
+        )}
+      </NavigationContainer>
+    </View>
   );
 }

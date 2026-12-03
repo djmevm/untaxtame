@@ -838,7 +838,7 @@ const styles = StyleSheet.create({
   bannerDestino: {
     position: 'absolute', top: 0, left: 0, right: 0,
     backgroundColor: 'rgba(229, 57, 53, 0.95)', padding: 16,
-    paddingTop: 50, alignItems: 'center', zIndex: 10,
+    paddingTop: 16, alignItems: 'center', zIndex: 10,
   },
   bannerDestinoTexto: { color: '#fff', fontWeight: 'bold', fontSize: 14 },
   bannerDireccion: { color: '#FFE082', fontSize: 13, marginTop: 4 },
