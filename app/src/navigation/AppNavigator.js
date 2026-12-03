@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import CustomTabBar from '../components/CustomTabBar';
 import { useEnviarUbicacion } from '../hooks/useWebSocket';
 import api from '../config/api';
+import { iniciarGPS, detenerGPS } from '../services/gps';
 
 // Bienvenida
 import BienvenidaScreen from '../screens/auth/BienvenidaScreen';
@@ -151,6 +152,13 @@ export default function AppNavigator() {
   const { usuario, perfil, cargando } = useAuth();
   const insets = useSafeAreaInsets();
   const [bienvenidaVista, setBienvenidaVista] = useState(false);
+
+  // GPS compartido: se enciende una sola vez al iniciar sesión (el permiso solo
+  // se pide si aún no está concedido) y se apaga al cerrar sesión.
+  useEffect(() => {
+    if (usuario?.uid) iniciarGPS(true);
+    else detenerGPS();
+  }, [usuario?.uid]);
 
   // Siempre mostrar bienvenida primero al abrir la app
   if (!bienvenidaVista) {

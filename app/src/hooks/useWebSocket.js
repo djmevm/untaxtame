@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { iniciarGPS, obtenerUltima } from '../services/gps';
 
 // ═══ HOOK DE WEBSOCKET — Conexión en tiempo real ═══
 // Reemplaza polling de 3-4 segundos para ubicación y chat
@@ -211,27 +212,19 @@ export function useEnviarUbicacion(uid, nombre, placa, activo, servicioId = null
       return;
     }
 
-    const enviarUbicacion = async () => {
-      try {
-        const Location = require('expo-location');
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') return;
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        const payload = {
-          tipo: 'ubicacion',
-          lat: loc.coords.latitude,
-          lng: loc.coords.longitude,
-          nombre,
-          placa,
-        };
-        if (servicioId) payload.servicioId = servicioId;
-        enviar(payload);
-        if (onPosicionRef.current) {
-          try { onPosicionRef.current({ lat: loc.coords.latitude, lng: loc.coords.longitude }); } catch {}
-        }
-      } catch {}
+    // Lee la posición del GPS compartido (no pide permiso ni abre el GPS cada vez)
+    const enviarUbicacion = () => {
+      const pos = obtenerUltima(60000);
+      if (!pos) return;
+      const payload = { tipo: 'ubicacion', lat: pos.lat, lng: pos.lng, nombre, placa };
+      if (servicioId) payload.servicioId = servicioId;
+      enviar(payload);
+      if (onPosicionRef.current) {
+        try { onPosicionRef.current({ lat: pos.lat, lng: pos.lng }); } catch {}
+      }
     };
 
+    iniciarGPS(false);
     enviarUbicacion();
     // Cada 10s normalmente; cada 6s mientras hay un viaje activo (mapa del cliente)
     intervaloRef.current = setInterval(enviarUbicacion, servicioId ? 6000 : 10000);
@@ -285,21 +278,13 @@ export function useTrackingViaje(uid, rol, servicioId, activo) {
       return;
     }
 
-    const enviarUbicacion = async () => {
-      try {
-        const Location = require('expo-location');
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') return;
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        enviar({
-          tipo: 'ubicacion_viaje',
-          servicioId,
-          lat: loc.coords.latitude,
-          lng: loc.coords.longitude,
-        });
-      } catch {}
+    const enviarUbicacion = () => {
+      const pos = obtenerUltima(60000);
+      if (!pos) return;
+      enviar({ tipo: 'ubicacion_viaje', servicioId, lat: pos.lat, lng: pos.lng });
     };
 
+    iniciarGPS(false);
     enviarUbicacion();
     intervaloRef.current = setInterval(enviarUbicacion, 8000);
 

@@ -6,7 +6,7 @@ import {
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../config/api';
-import * as Location from 'expo-location';
+import { ubicacionParaAccion } from '../../services/gps';
 import ChatServicio from '../../components/ChatServicio';
 import BotonSOS from '../../components/BotonSOS';
 import AlertasConductores from '../../components/AlertasConductores';
@@ -242,19 +242,8 @@ export default function MisServiciosScreen() {
   // Ubicación rápida: la última conocida (instantánea) o una lectura con tope de 4 s.
   // Antes se pedía precisión "High", que podía tardar 10-30 s con mala señal.
   const ubicacionRapida = async () => {
-    try {
-      const ultima = await Location.getLastKnownPositionAsync({ maxAge: 60000 });
-      if (ultima) return { lat: ultima.coords.latitude, lng: ultima.coords.longitude };
-    } catch {}
-    try {
-      const loc = await Promise.race([
-        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000)),
-      ]);
-      return { lat: loc.coords.latitude, lng: loc.coords.longitude };
-    } catch {
-      return null;
-    }
+    const pos = await ubicacionParaAccion(4000, true);
+    return pos ? { lat: pos.lat, lng: pos.lng } : null;
   };
 
   const confirmarLlegada = async () => {

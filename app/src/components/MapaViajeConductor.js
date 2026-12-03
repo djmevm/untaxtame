@@ -2,15 +2,16 @@ import React, { useEffect, useRef, useState, memo } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { useTrackingViaje } from '../hooks/useWebSocket';
+import { suscribirGPS } from '../services/gps';
 import { useAuth } from '../context/AuthContext';
 
 const ESTADOS_LIVE = ['aceptado', 'conductor_en_sitio', 'en_curso'];
 const MIN_MOVE_M = 35;
 
 const ESTADO_MENSAJES = {
-  aceptado: { texto: 'En camino al punto de recogida', color: '#1565C0', icon: '­ƒÜò' },
-  conductor_en_sitio: { texto: 'Esperando al pasajero', color: '#FF9800', icon: '­ƒôì' },
-  en_curso: { texto: 'Viaje en curso ÔÇö hacia el destino', color: '#2E7D32', icon: '­ƒøú´©Å' },
+  aceptado: { texto: 'En camino al punto de recogida', color: '#1565C0', icon: '🚕' },
+  conductor_en_sitio: { texto: 'Esperando al pasajero', color: '#FF9800', icon: '📍' },
+  en_curso: { texto: 'Viaje en curso — hacia el destino', color: '#2E7D32', icon: '🛣️' },
 };
 
 function calcularDistancia(lat1, lon1, lat2, lon2) {
@@ -45,38 +46,26 @@ function MapaViajeConductor({ servicioActivo }) {
     liveActivo
   );
 
-  // GPS propio ÔÇö throttled
+  // GPS propio — throttled
   useEffect(() => {
     if (!liveActivo) return;
     let mounted = true;
-    let intervalo;
 
-    const leerGPS = async () => {
-      try {
-        const Location = require('expo-location');
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') return;
-        const loc = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-          maximumAge: 8000,
-        });
-        if (!mounted) return;
-        const next = { lat: loc.coords.latitude, lng: loc.coords.longitude };
-        if (metrosEntre(miUbRef.current, next) < MIN_MOVE_M) return;
-        miUbRef.current = next;
-        setMiUbicacion(next);
-      } catch {}
-    };
-
-    leerGPS();
-    intervalo = setInterval(leerGPS, 10000);
+    // GPS compartido de la app (una sola suscripción, sin pedir permiso cada vez)
+    const quitar = suscribirGPS((pos) => {
+      if (!mounted) return;
+      const next = { lat: pos.lat, lng: pos.lng };
+      if (metrosEntre(miUbRef.current, next) < MIN_MOVE_M) return;
+      miUbRef.current = next;
+      setMiUbicacion(next);
+    });
     return () => {
       mounted = false;
-      if (intervalo) clearInterval(intervalo);
+      quitar();
     };
   }, [liveActivo]);
 
-  // Distancia sin mover c├ímara
+  // Distancia sin mover cámara
   useEffect(() => {
     if (!miUbicacion) return;
     const recogida = servicioActivo?.ubicacionGPS;
@@ -90,7 +79,7 @@ function MapaViajeConductor({ servicioActivo }) {
     }
   }, [miUbicacion, servicioActivo?.estado, servicioActivo?.ubicacionGPS, servicioActivo?.destinoLat, servicioActivo?.destinoLng]);
 
-  // C├ímara solo al cambiar estado
+  // Cámara solo al cambiar estado
   useEffect(() => {
     if (!miUbicacion || !mapRef.current) return;
     const estado = servicioActivo?.estado;
@@ -143,8 +132,8 @@ function MapaViajeConductor({ servicioActivo }) {
         <View style={{ flex: 1 }}>
           <Text style={styles.statusTexto}>{estadoInfo.texto}</Text>
           <Text style={styles.statusTiempo}>
-            {conectado ? '­ƒôí En vivo' : 'ÔÅ│ Conectando...'}
-            {distancia != null ? ` ÔÇó ${distancia.toFixed(1)} km` : ''}
+            {conectado ? '📡 En vivo' : '⏳ Conectando...'}
+            {distancia != null ? ` • ${distancia.toFixed(1)} km` : ''}
           </Text>
         </View>
         {!miUbicacion && <ActivityIndicator size="small" color="#fff" />}
@@ -177,9 +166,9 @@ function MapaViajeConductor({ servicioActivo }) {
             tracksViewChanges={false}
           >
             <View style={styles.taxiMarker}>
-              <Text style={styles.taxiEmoji}>­ƒÜò</Text>
+              <Text style={styles.taxiEmoji}>🚕</Text>
               <View style={styles.placaBadge}>
-                <Text style={styles.placaTexto}>T├║</Text>
+                <Text style={styles.placaTexto}>Tú</Text>
               </View>
             </View>
           </Marker>
@@ -191,7 +180,7 @@ function MapaViajeConductor({ servicioActivo }) {
             tracksViewChanges={false}
           >
             <View style={styles.puntoMarker}>
-              <Text style={styles.markerEmoji}>­ƒôì</Text>
+              <Text style={styles.markerEmoji}>📍</Text>
               <View style={[styles.badge, { backgroundColor: '#1565C0' }]}>
                 <Text style={styles.badgeTexto}>Cliente</Text>
               </View>
@@ -205,7 +194,7 @@ function MapaViajeConductor({ servicioActivo }) {
             tracksViewChanges={false}
           >
             <View style={styles.puntoMarker}>
-              <Text style={styles.markerEmoji}>­ƒæñ</Text>
+              <Text style={styles.markerEmoji}>👤</Text>
               <View style={[styles.badge, { backgroundColor: '#7B1FA2' }]}>
                 <Text style={styles.badgeTexto}>GPS cliente</Text>
               </View>
@@ -219,7 +208,7 @@ function MapaViajeConductor({ servicioActivo }) {
             tracksViewChanges={false}
           >
             <View style={styles.puntoMarker}>
-              <Text style={styles.markerEmoji}>­ƒÅü</Text>
+              <Text style={styles.markerEmoji}>🏁</Text>
               <View style={[styles.badge, { backgroundColor: '#E53935' }]}>
                 <Text style={styles.badgeTexto}>Destino</Text>
               </View>

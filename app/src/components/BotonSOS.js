@@ -4,6 +4,7 @@ import {
   Alert, ActivityIndicator, Linking, Vibration, Modal, FlatList
 } from 'react-native';
 import * as Location from 'expo-location';
+import { ubicacionParaAccion } from '../services/gps';
 import api from '../config/api';
 
 const NUMERO_EMERGENCIA = '123';
@@ -45,11 +46,9 @@ export default function BotonSOS({ servicioId }) {
     try {
       let ubicacion = null;
       try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status === 'granted') {
-          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-          ubicacion = { lat: loc.coords.latitude, lng: loc.coords.longitude };
-        }
+        // En emergencia: posición más reciente del GPS compartido (máx 5 s de espera)
+        const pos = await ubicacionParaAccion(5000, true);
+        if (pos) ubicacion = { lat: pos.lat, lng: pos.lng };
       } catch {}
 
       await api.post('/emergencia/sos', {

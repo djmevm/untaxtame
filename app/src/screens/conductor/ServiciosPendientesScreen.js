@@ -8,6 +8,7 @@ import { Feather } from '@expo/vector-icons';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { useNavigation } from '@react-navigation/native';
+import { asegurarPermiso, gpsDisponible, iniciarGPS, obtenerUltima } from '../../services/gps';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../config/api';
 import { useConductorServiciosListener, useConductorOfertaAceptada } from '../../hooks/useServicioListener';
@@ -44,12 +45,10 @@ export default function ServiciosPendientesScreen() {
   const [gpsOk, setGpsOk] = useState(true);
   const verificarGPS = async (pedirPermiso = false) => {
     try {
-      let { status } = await Location.getForegroundPermissionsAsync();
-      if (status !== 'granted' && pedirPermiso) {
-        ({ status } = await Location.requestForegroundPermissionsAsync());
-      }
-      const servicioActivoGPS = await Location.hasServicesEnabledAsync();
-      const ok = status === 'granted' && servicioActivoGPS;
+      // Solo abre la ventana de permiso si el conductor lo pidió (botón) y no está concedido
+      if (pedirPermiso) await asegurarPermiso(true);
+      const ok = await gpsDisponible();
+      if (ok) iniciarGPS(false);
       setGpsOk(ok); // React ignora el setState si el valor no cambió
       return ok;
     } catch {
@@ -66,13 +65,12 @@ export default function ServiciosPendientesScreen() {
   const [miUbicacion, setMiUbicacion] = useState(null);
   useEffect(() => {
     let activo = true;
-    const obtener = async () => {
+    // Lee del GPS compartido cada 30 s (no pide permiso ni abre el GPS cada vez)
+    const obtener = () => {
       try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') return;
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        if (!activo) return;
-        const nueva = { lat: loc.coords.latitude, lng: loc.coords.longitude };
+        const pos = obtenerUltima(120000);
+        if (!activo || !pos) return;
+        const nueva = { lat: pos.lat, lng: pos.lng };
         // Solo redibujar la lista (con sus mini-mapas) si se movió más de ~100 m
         setMiUbicacion(prev => (
           prev && Math.abs(prev.lat - nueva.lat) < 0.001 && Math.abs(prev.lng - nueva.lng) < 0.001 ? prev : nueva
@@ -80,8 +78,9 @@ export default function ServiciosPendientesScreen() {
       } catch {}
     };
     obtener();
+    const primera = setTimeout(obtener, 4000); // el GPS compartido suele tener posición a los pocos segundos
     const intervalo = setInterval(obtener, 30000); // refrescar cada 30s
-    return () => { activo = false; clearInterval(intervalo); };
+    return () => { activo = false; clearTimeout(primera); clearInterval(intervalo); };
   }, []);
 
   // Distancia en km entre el conductor y un punto (Haversine)

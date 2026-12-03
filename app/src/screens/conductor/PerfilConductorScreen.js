@@ -7,6 +7,7 @@ import {
 import { useFocusEffect } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
+import { iniciarGPS, obtenerUltima, ubicacionParaAccion } from '../../services/gps';
 import { Audio } from 'expo-av';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../config/api';
@@ -232,17 +233,23 @@ export default function PerfilConductorScreen() {
     finally { setGuardandoVenc(false); }
   };
 
+  // Respaldo HTTP de la ubicación cada 30 s, solo si está EN SERVICIO.
+  // (El rastreo en vivo va por WebSocket; antes esto pedía GPS de alta precisión
+  // cada 10 s y además forzaba enServicio=true aunque el conductor lo apagara.)
+  const enServicioRef = useRef(enServicio);
+  enServicioRef.current = enServicio;
   useEffect(() => {
     const enviarUbicacion = async () => {
+      if (!enServicioRef.current) return;
+      const pos = obtenerUltima(60000);
+      if (!pos) return;
       try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') return;
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-        await api.put(`/users/conductor/${perfil?.uid}/ubicacion`, { lat: loc.coords.latitude, lng: loc.coords.longitude, enServicio: true });
+        await api.put(`/users/conductor/${perfil?.uid}/ubicacion`, { lat: pos.lat, lng: pos.lng, enServicio: true });
       } catch {}
     };
+    iniciarGPS(false);
     enviarUbicacion();
-    ubicacionInterval.current = setInterval(enviarUbicacion, 10000);
+    ubicacionInterval.current = setInterval(enviarUbicacion, 30000);
     return () => { if (ubicacionInterval.current) clearInterval(ubicacionInterval.current); };
   }, [perfil?.uid]);
 
@@ -250,10 +257,9 @@ export default function PerfilConductorScreen() {
     const nuevo = !enServicio;
     try {
       if (nuevo) {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted') return Alert.alert('Permiso requerido', 'Necesitamos tu ubicación');
-        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        await api.put(`/users/conductor/${perfil?.uid}/ubicacion`, { lat: loc.coords.latitude, lng: loc.coords.longitude, enServicio: true });
+        const pos = await ubicacionParaAccion(5000, true);
+        if (!pos) return Alert.alert('GPS requerido', 'Enciende la ubicación y da el permiso a la app para entrar en servicio.');
+        await api.put(`/users/conductor/${perfil?.uid}/ubicacion`, { lat: pos.lat, lng: pos.lng, enServicio: true });
       } else {
         await api.put(`/users/conductor/${perfil?.uid}/ubicacion`, { lat: 0, lng: 0, enServicio: false });
         await api.put(`/users/conductor/${perfil?.uid}/disponibilidad`, { disponible: false });

@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import * as Location from 'expo-location';
+import { ubicacionParaAccion } from '../../services/gps';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../config/api';
 import { useClienteServicioListener } from '../../hooks/useServicioListener';
@@ -133,13 +134,13 @@ export default function PedirTaxiScreen() {
   const obtenerUbicacion = async () => {
     setCargandoGPS(true);
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Permiso requerido', 'Necesitamos acceso a tu ubicación');
+      // GPS compartido: pide permiso solo si falta; usa la posición más reciente
+      const pos = await ubicacionParaAccion(8000, true);
+      if (!pos) {
+        Alert.alert('GPS requerido', 'Enciende la ubicación del teléfono y da el permiso a la app.');
         return;
       }
-      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-      const coords = loc.coords;
+      const coords = { latitude: pos.lat, longitude: pos.lng };
 
       const [lugar] = await Location.reverseGeocodeAsync({
         latitude: coords.latitude,

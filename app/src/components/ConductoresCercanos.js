@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, Image } from 'react-native';
-import * as Location from 'expo-location';
+import { iniciarGPS, obtenerUltima } from '../services/gps';
 import api from '../config/api';
 
 function calcularDistancia(lat1, lng1, lat2, lng2) {
@@ -18,11 +18,11 @@ export default function ConductoresCercanos() {
   useEffect(() => {
     const cargar = async () => {
       try {
-        // Obtener mi ubicación
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status === 'granted') {
-          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-          setMiUbicacion({ lat: loc.coords.latitude, lng: loc.coords.longitude });
+        // Mi ubicación desde el GPS compartido (no pide permiso ni abre el GPS cada vez)
+        iniciarGPS(false);
+        const pos = obtenerUltima(120000);
+        if (pos) {
+          setMiUbicacion(prev => (prev && prev.lat === pos.lat && prev.lng === pos.lng ? prev : { lat: pos.lat, lng: pos.lng }));
         }
 
         // Obtener conductores en servicio

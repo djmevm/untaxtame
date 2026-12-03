@@ -9,9 +9,9 @@ const ESTADOS_LIVE = ['aceptado', 'conductor_en_sitio', 'en_curso'];
 const MIN_MOVE_M = 35; // no re-renderizar marker por ruido GPS
 
 const ESTADO_MENSAJES = {
-  aceptado: { texto: 'Tu conductor viene en camino', color: '#1565C0', icon: '­ƒÜò' },
-  conductor_en_sitio: { texto: '┬íTu conductor lleg├│! Sal al punto', color: '#FF9800', icon: '­ƒôì' },
-  en_curso: { texto: 'En camino a tu destino ÔÇö seguimiento en vivo', color: '#2E7D32', icon: '­ƒøú´©Å' },
+  aceptado: { texto: 'Tu conductor viene en camino', color: '#1565C0', icon: '🚕' },
+  conductor_en_sitio: { texto: '¡Tu conductor llegó! Sal al punto', color: '#FF9800', icon: '📍' },
+  en_curso: { texto: 'En camino a tu destino — seguimiento en vivo', color: '#2E7D32', icon: '🛣️' },
 };
 
 function calcularDistancia(lat1, lon1, lat2, lon2) {
@@ -47,7 +47,7 @@ function MapaServicioActivo({ servicioActivo, destinoGPS }) {
     liveActivo
   );
 
-  // Actualizar desde WebSocket solo si se movi├│ lo suficiente (anti-parpadeo)
+  // Actualizar desde WebSocket solo si se movió lo suficiente (anti-parpadeo)
   useEffect(() => {
     if (!ubicacionPeer?.lat) return;
     const next = { lat: ubicacionPeer.lat, lng: ubicacionPeer.lng };
@@ -80,7 +80,7 @@ function MapaServicioActivo({ servicioActivo, destinoGPS }) {
     return () => clearInterval(intervalo);
   }, [servicioActivo?.conductorUid, servicioActivo?.estado]);
 
-  // ETA: actualizar sin forzar c├ímara
+  // ETA: actualizar sin forzar cámara
   useEffect(() => {
     if (!ubicacionConductor) return;
 
@@ -106,7 +106,7 @@ function MapaServicioActivo({ servicioActivo, destinoGPS }) {
     }
   }, [ubicacionConductor, servicioActivo?.estado, servicioActivo?.ubicacionGPS, destinoGPS]);
 
-  // C├ímara: solo al cambiar de estado (no en cada tick GPS)
+  // Cámara: solo al cambiar de estado (no en cada tick GPS)
   useEffect(() => {
     if (!mapRef.current || !ubicacionConductor) return;
     const estado = servicioActivo?.estado;
@@ -165,8 +165,8 @@ function MapaServicioActivo({ servicioActivo, destinoGPS }) {
           <Text style={styles.statusTexto}>{estadoInfo.texto}</Text>
           {tiempoEstimado && distancia != null && (
             <Text style={styles.statusTiempo}>
-              ÔÅ▒´©Å ~{tiempoEstimado} min ÔÇó {distancia.toFixed(1)} km
-              {conectado ? ' ÔÇó En vivo' : ' ÔÇó Actualizando...'}
+              ⏱️ ~{tiempoEstimado} min • {distancia.toFixed(1)} km
+              {conectado ? ' • En vivo' : ' • Actualizando...'}
             </Text>
           )}
         </View>
@@ -202,7 +202,7 @@ function MapaServicioActivo({ servicioActivo, destinoGPS }) {
             tracksViewChanges={false}
           >
             <View style={styles.clienteMarker}>
-              <Text style={styles.markerEmoji}>­ƒôì</Text>
+              <Text style={styles.markerEmoji}>📍</Text>
               <View style={[styles.markerBadge, { backgroundColor: '#1565C0' }]}>
                 <Text style={styles.markerBadgeTexto}>Recogida</Text>
               </View>
@@ -216,7 +216,7 @@ function MapaServicioActivo({ servicioActivo, destinoGPS }) {
             tracksViewChanges={false}
           >
             <View style={styles.clienteMarker}>
-              <Text style={styles.markerEmoji}>­ƒÅü</Text>
+              <Text style={styles.markerEmoji}>🏁</Text>
               <View style={[styles.markerBadge, { backgroundColor: '#E53935' }]}>
                 <Text style={styles.markerBadgeTexto}>Destino</Text>
               </View>
@@ -231,7 +231,7 @@ function MapaServicioActivo({ servicioActivo, destinoGPS }) {
             tracksViewChanges={false}
           >
             <View style={styles.taxiMarker}>
-              <Text style={styles.taxiEmoji}>­ƒÜò</Text>
+              <Text style={styles.taxiEmoji}>🚕</Text>
               <View style={styles.placaBadge}>
                 <Text style={styles.placaTexto}>{servicioActivo?.conductorPlaca || ''}</Text>
               </View>
@@ -248,8 +248,8 @@ function MapaServicioActivo({ servicioActivo, destinoGPS }) {
           </View>
           {servicioActivo?.estado === 'conductor_en_sitio' ? (
             <View style={[styles.tiempoBadge, { backgroundColor: '#FF9800' }]}>
-              <Text style={styles.tiempoNumero}>Ô£ô</Text>
-              <Text style={styles.tiempoLabel}>Lleg├│</Text>
+              <Text style={styles.tiempoNumero}>✓</Text>
+              <Text style={styles.tiempoLabel}>Llegó</Text>
             </View>
           ) : tiempoEstimado ? (
             <View style={[styles.tiempoBadge, { backgroundColor: estadoInfo.color }]}>
