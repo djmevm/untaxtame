@@ -27,10 +27,15 @@ export default function Ranking() {
       ['=== MEJORES TAXISTAS ' + anio + ' ==='],
       ['Puesto', 'Nombre', 'Placa', 'Promedio', 'Calificaciones', 'Servicios'],
       ...data.conductores.map((c, i) => [i + 1, c.nombre, c.placa, c.promedio, c.nCalif, c.nServicios]),
-      [''],
-      ['=== MEJORES CLIENTES ' + anio + ' ==='],
-      ['Puesto', 'Nombre', 'Promedio', 'Calificaciones', 'Servicios'],
-      ...data.clientes.map((c, i) => [i + 1, c.nombre, c.promedio, c.nCalif, c.nServicios]),
+      ...['app', 'whatsapp'].flatMap((fuente) => {
+        const lista = data.clientes.filter((c) => (c.fuente || 'app') === fuente);
+        return [
+          [''],
+          ['=== MEJORES CLIENTES ' + (fuente === 'app' ? 'APLICACION' : 'CHATBOT WHATSAPP') + ' ' + anio + ' ==='],
+          ['Puesto', 'Nombre', 'Celular', 'Promedio', 'Calificaciones', 'Viajes'],
+          ...lista.map((c, i) => [i + 1, c.nombre, c.celular || '', c.promedio, c.nCalif, c.nServicios]),
+        ];
+      }),
     ];
     const csv = filas.map((f) => f.join(',')).join('\n');
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
@@ -45,7 +50,24 @@ export default function Ranking() {
   if (cargando) return <p className="loading">Calculando ranking...</p>;
 
   const mejorTaxista = data.conductores[0];
-  const mejorCliente = data.clientes[0];
+  // La lista ya viene ordenada (promedio y luego viajes): el primero de cada fuente es el ganador
+  const mejorClienteApp = data.clientes.find((c) => (c.fuente || 'app') === 'app');
+  const mejorClienteWA = data.clientes.find((c) => c.fuente === 'whatsapp');
+
+  const tarjetaCliente = (titulo, color, cliente) => (
+    <div style={{ ...styles.ganadorCard, borderTop: `5px solid ${color}` }}>
+      <div style={styles.ganadorTitulo}>{titulo}</div>
+      {cliente ? (
+        <>
+          <div style={styles.ganadorNombre}>🥇 {cliente.nombre}</div>
+          {cliente.celular && <div style={{ fontSize: 13, color: '#999', marginTop: 2 }}>📞 {cliente.celular}</div>}
+          <div style={styles.ganadorStats}>
+            ⭐ {cliente.promedio}/10 · {cliente.nServicios} viajes · {cliente.nCalif} calificaciones
+          </div>
+        </>
+      ) : <p style={{ color: '#999' }}>Sin datos aún</p>}
+    </div>
+  );
 
   return (
     <div>
@@ -77,17 +99,8 @@ export default function Ranking() {
           ) : <p style={{ color: '#999' }}>Sin datos aún</p>}
         </div>
 
-        <div style={{ ...styles.ganadorCard, borderTop: '5px solid #1565C0' }}>
-          <div style={styles.ganadorTitulo}>👤 Mejor Cliente del Año</div>
-          {mejorCliente ? (
-            <>
-              <div style={styles.ganadorNombre}>🥇 {mejorCliente.nombre}</div>
-              <div style={styles.ganadorStats}>
-                ⭐ {mejorCliente.promedio}/10 · {mejorCliente.nServicios} viajes · {mejorCliente.nCalif} calificaciones
-              </div>
-            </>
-          ) : <p style={{ color: '#999' }}>Sin datos aún</p>}
-        </div>
+        {tarjetaCliente('📲 Mejor Cliente del Año — Aplicación', '#1565C0', mejorClienteApp)}
+        {tarjetaCliente('📱 Mejor Cliente del Año — Chatbot WhatsApp', '#128C7E', mejorClienteWA)}
       </div>
 
       {/* Tabla taxistas */}
