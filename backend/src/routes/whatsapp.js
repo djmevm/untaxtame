@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const { db } = require('../firebase');
 const verifyToken = require('../middleware/verifyToken');
+const verifyAdmin = require('../middleware/verifyAdmin');
 const {
   parsearFechaHora,
   validarCantidadPasajeros,
@@ -241,6 +242,9 @@ router.post('/webhook', async (req, res) => {
                 const est = getEstado(msg.from);
                 setEstado(msg.from, est.estado, { nombrePerfilWA: nombre });
               }
+
+              // Cliente bloqueado desde el panel admin: el mensaje queda guardado, pero el bot no responde
+              if (await estaBloqueadoWA(msg.from)) continue;
 
               // Bot automático responde
               if (msg.type === 'text') {
@@ -1321,6 +1325,82 @@ async function enviarPlantilla(telefono, templateName, languageCode, parameters,
 }
 
 // ═══ RUTAS DE BANDEJA DE ENTRADA (inbox) ═══
+
+// ═══ CLIENTES BLOQUEADOS DEL CHATBOT (solo admin) ═══
+// El bloqueado puede escribir, pero el bot no le responde ni le crea servicios.
+
+async function estaBloqueadoWA(telefono) {
+  try {
+    const doc = await db.collection('whatsapp_bloqueados').doc(String(telefono)).get();
+    return doc.exists;
+  } catch {
+    return false; // ante un error de lectura, mejor atender que dejar a un cliente sin respuesta
+  }
+}
+
+const normalizarTelefono = (t) => String(t || '').replace(/[^0-9]/g, '');
+
+// Ver los bloqueados
+router.get('/bloqueados', verifyToken, verifyAdmin, async (req, res) => {
+  try {
+    const snap = await db.collection('whatsapp_bloqueados').get();
+    const lista = snap.docs.map((d) => ({ telefono: d.id, ...d.data() }))
+      .sort((a, b) => String(b.bloqueadoEn).localeCompare(String(a.bloqueadoEn)));
+    res.json(lista);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Bloquear a un cliente del chatbot
+router.post('/bloquear', verifyToken, verifyAdmin, async (req, res) => {
+  const telefono = normalizarTelefono(req.body.telefono);
+  if (telefono.length < 10) return res.status(400).json({ error: 'Número de teléfono inválido' });
+  try {
+    let nombre = req.body.nombre || '';
+    if (!nombre) {
+      const conv = await db.collection('whatsapp_conversaciones').doc(telefono).get();
+      nombre = conv.exists ? conv.data().nombre || '' : '';
+    }
+    await db.collection('whatsapp_bloqueados').doc(telefono).set({
+      nombre,
+      motivo: String(req.body.motivo || '').trim().slice(0, 200),
+      bloqueadoPor: req.user?.uid || null,
+      bloqueadoEn: new Date().toISOString(),
+    });
+
+    // Cancelar solicitudes pendientes que tuviera y limpiar su conversación en curso
+    let canceladas = 0;
+    try {
+      const pend = await db.collection('servicios').where('clienteUid', '==', `whatsapp_${telefono}`).get();
+      for (const d of pend.docs) {
+        if (d.data().estado === 'pendiente') {
+          await d.ref.update({
+            estado: 'cancelado', canceladoPor: 'admin', motivoCancelacion: 'Cliente bloqueado por el administrador',
+            actualizadoEn: new Date().toISOString(),
+          });
+          canceladas += 1;
+        }
+      }
+    } catch {}
+    limpiarEstado(telefono);
+
+    res.json({ message: 'Cliente bloqueado', telefono, solicitudesCanceladas: canceladas });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Desbloquear
+router.delete('/bloqueados/:telefono', verifyToken, verifyAdmin, async (req, res) => {
+  const telefono = normalizarTelefono(req.params.telefono);
+  try {
+    await db.collection('whatsapp_bloqueados').doc(telefono).delete();
+    res.json({ message: 'Cliente desbloqueado', telefono });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // Obtener todas las conversaciones
 router.get('/conversaciones', verifyToken, async (req, res) => {

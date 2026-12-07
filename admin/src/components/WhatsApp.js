@@ -24,6 +24,39 @@ export default function WhatsApp() {
   const [respuesta, setRespuesta] = useState('');
   const [enviandoRespuesta, setEnviandoRespuesta] = useState(false);
 
+  // Clientes bloqueados del chatbot
+  const [bloqueados, setBloqueados] = useState([]);
+  const esBloqueado = (tel) => bloqueados.some((b) => b.telefono === String(tel));
+
+  const cargarBloqueados = async () => {
+    try {
+      const res = await api.get('/whatsapp/bloqueados');
+      setBloqueados(Array.isArray(res.data) ? res.data : []);
+    } catch {}
+  };
+
+  const bloquearCliente = async (tel, nombre) => {
+    const motivo = window.prompt('Bloquear a ' + (nombre || '+' + tel) + '\n\nEl bot dejará de responderle y no podrá pedir taxis.\nMotivo (opcional):');
+    if (motivo === null) return;
+    try {
+      const res = await api.post('/whatsapp/bloquear', { telefono: tel, nombre, motivo });
+      await cargarBloqueados();
+      alert('🚫 Cliente bloqueado' + (res.data.solicitudesCanceladas ? ' (se cancelaron ' + res.data.solicitudesCanceladas + ' solicitudes pendientes)' : ''));
+    } catch (err) {
+      alert('Error: ' + (err.response?.data?.error || err.message));
+    }
+  };
+
+  const desbloquearCliente = async (tel, nombre) => {
+    if (!window.confirm('¿Desbloquear a ' + (nombre || '+' + tel) + '? El bot volverá a responderle.')) return;
+    try {
+      await api.delete('/whatsapp/bloqueados/' + tel);
+      await cargarBloqueados();
+    } catch (err) {
+      alert('Error: ' + (err.response?.data?.error || err.message));
+    }
+  };
+
   useEffect(() => {
     cargarDatos();
   }, []);
@@ -31,6 +64,7 @@ export default function WhatsApp() {
   const cargarDatos = async () => {
     setCargando(true);
     try {
+      cargarBloqueados();
       const [plantillasRes, historialRes, conversacionesRes] = await Promise.all([
         api.get('/whatsapp/plantillas').catch(() => ({ data: [] })),
         api.get('/whatsapp/historial-masivos').catch(() => ({ data: [] })),
@@ -225,6 +259,7 @@ export default function WhatsApp() {
           { key: 'masivo', label: '📢 Envío Masivo' },
           { key: 'individual', label: '💬 Mensaje Individual' },
           { key: 'historial', label: '📋 Historial' },
+          { key: 'bloqueados', label: '🚫 Bloqueados (' + bloqueados.length + ')' },
         ].map(t => (
           <button key={t.key} onClick={() => { setTab(t.key); setResultado(null); }} style={{
             padding: '10px 20px', borderRadius: 10, border: '2px solid #25D366',
@@ -264,7 +299,7 @@ export default function WhatsApp() {
                     background: conversacionActiva?.telefono === conv.telefono ? '#E8F5E9' : '#fff',
                   }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <strong style={{ fontSize: 14 }}>{conv.nombre || conv.telefono}</strong>
+                      <strong style={{ fontSize: 14 }}>{esBloqueado(conv.telefono) ? '🚫 ' : ''}{conv.nombre || conv.telefono}</strong>
                       {conv.noLeidos > 0 && (
                         <span style={{ background: '#25D366', color: '#fff', borderRadius: '50%', width: 22, height: 22, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 'bold' }}>
                           {conv.noLeidos}
@@ -296,10 +331,19 @@ export default function WhatsApp() {
                   <div style={{ width: 40, height: 40, borderRadius: 20, background: '#25D366', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 'bold', fontSize: 16 }}>
                     {(conversacionActiva.nombre || '?').charAt(0).toUpperCase()}
                   </div>
-                  <div>
+                  <div style={{ flex: 1 }}>
                     <strong>{conversacionActiva.nombre || conversacionActiva.telefono}</strong>
                     <p style={{ margin: 0, fontSize: 12, color: '#888' }}>+{conversacionActiva.telefono}</p>
                   </div>
+                  {esBloqueado(conversacionActiva.telefono) ? (
+                    <button onClick={() => desbloquearCliente(conversacionActiva.telefono, conversacionActiva.nombre)} style={{ background: '#2E7D32', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 14px', cursor: 'pointer', fontWeight: 'bold', fontSize: 12 }}>
+                      ✅ Desbloquear
+                    </button>
+                  ) : (
+                    <button onClick={() => bloquearCliente(conversacionActiva.telefono, conversacionActiva.nombre)} style={{ background: '#E53935', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 14px', cursor: 'pointer', fontWeight: 'bold', fontSize: 12 }}>
+                      🚫 Bloquear
+                    </button>
+                  )}
                 </div>
 
                 {/* Input responder */}
@@ -387,6 +431,54 @@ export default function WhatsApp() {
               </>
             )}
           </div>
+        </div>
+      )}
+
+      {/* ═══ BLOQUEADOS ═══ */}
+      {tab === 'bloqueados' && (
+        <div style={estilos.card}>
+          <h3 style={{ marginTop: 0 }}>🚫 Clientes bloqueados del chatbot ({bloqueados.length})</h3>
+          <p style={{ color: '#666', fontSize: 14 }}>
+            El bot no responde a estos números y no pueden pedir taxis por WhatsApp. Sus mensajes igual quedan guardados en la bandeja.
+            Para bloquear a alguien, abre su conversación en la Bandeja de Entrada y toca <strong>🚫 Bloquear</strong>, o agrégalo por número aquí abajo.
+          </p>
+
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 18, flexWrap: 'wrap' }}>
+            <span style={{ fontWeight: 'bold', color: '#666' }}>+57</span>
+            <input type='text' value={telefono} onChange={e => setTelefono(e.target.value)} placeholder='3118757241' style={{ ...estilos.input, maxWidth: 220 }} />
+            <button
+              onClick={() => { const n = '57' + telefono.replace(/[^0-9]/g, ''); if (n.length < 12) return alert('Número inválido'); bloquearCliente(n, ''); setTelefono(''); }}
+              disabled={!telefono}
+              style={{ background: '#E53935', color: '#fff', border: 'none', borderRadius: 10, padding: '12px 20px', fontWeight: 'bold', cursor: telefono ? 'pointer' : 'not-allowed', opacity: telefono ? 1 : 0.5 }}
+            >
+              🚫 Bloquear número
+            </button>
+          </div>
+
+          {bloqueados.length === 0 ? (
+            <p style={{ color: '#999' }}>No hay clientes bloqueados</p>
+          ) : (
+            <table>
+              <thead>
+                <tr><th>Cliente</th><th>Teléfono</th><th>Motivo</th><th>Bloqueado</th><th></th></tr>
+              </thead>
+              <tbody>
+                {bloqueados.map(b => (
+                  <tr key={b.telefono}>
+                    <td><strong>{b.nombre || '—'}</strong></td>
+                    <td>+{b.telefono}</td>
+                    <td>{b.motivo || '—'}</td>
+                    <td>{b.bloqueadoEn ? new Date(b.bloqueadoEn).toLocaleString('es-CO') : ''}</td>
+                    <td>
+                      <button onClick={() => desbloquearCliente(b.telefono, b.nombre)} style={{ background: '#2E7D32', color: '#fff', border: 'none', borderRadius: 8, padding: '6px 12px', cursor: 'pointer', fontWeight: 'bold', fontSize: 12 }}>
+                        ✅ Desbloquear
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       )}
 
