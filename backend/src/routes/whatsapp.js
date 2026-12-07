@@ -116,6 +116,29 @@ router.post('/webhook', async (req, res) => {
   try {
     const body = req.body;
 
+    // Diagnóstico: registrar cada aviso que llega de Meta (remitente, tipo), aunque falle el proceso.
+    // Se guarda en 'whatsapp_webhook_log' y se borra solo lo de más de 7 días (ver limpieza abajo).
+    try {
+      for (const e of body?.entry || []) for (const ch of e.changes || []) {
+        const v = ch.value || {};
+        for (const m of v.messages || []) {
+          db.collection('whatsapp_webhook_log').add({
+            from: m.from || null, tipo: m.type || null, field: ch.field || null,
+            contacto: (v.contacts || []).map((c) => ({ wa_id: c.wa_id || null, user_id: c.user_id || null })),
+            creadoEn: new Date().toISOString(),
+          }).catch(() => {});
+        }
+        for (const st of v.statuses || []) {
+          if (st.status === 'failed') {
+            db.collection('whatsapp_webhook_log').add({
+              from: st.recipient_id || null, tipo: 'status_failed', errores: st.errors || null,
+              creadoEn: new Date().toISOString(),
+            }).catch(() => {});
+          }
+        }
+      }
+    } catch (e) {}
+
     if (body.object === 'whatsapp_business_account') {
       const entries = body.entry || [];
       for (const entry of entries) {
@@ -125,6 +148,7 @@ router.post('/webhook', async (req, res) => {
             const messages = change.value.messages || [];
             const contacts = change.value.contacts || [];
             for (const msg of messages) {
+             try {
               const contacto = contacts.find(c => c.wa_id === msg.from) || {};
               const nombre = contacto.profile?.name || msg.from;
 
@@ -271,6 +295,14 @@ router.post('/webhook', async (req, res) => {
                   } catch (e) {}
                 }
               }
+             } catch (errMsg) {
+              // Un mensaje con error no debe impedir procesar los demás
+              console.error('[WA] Error procesando mensaje:', errMsg.message);
+              db.collection('whatsapp_webhook_log').add({
+                from: msg?.from || null, tipo: 'error_mensaje', tipoMensaje: msg?.type || null,
+                error: String(errMsg.message).slice(0, 300), creadoEn: new Date().toISOString(),
+              }).catch(() => {});
+             }
             }
           }
         }
@@ -278,9 +310,23 @@ router.post('/webhook', async (req, res) => {
     }
   } catch (e) {
     console.error('[WA] Error:', e.message);
+    db.collection('whatsapp_webhook_log').add({
+      tipo: 'error_proceso', error: String(e.message).slice(0, 300), creadoEn: new Date().toISOString(),
+    }).catch(() => {});
   }
   res.sendStatus(200);
 });
+
+// Limpiar el registro de diagnóstico del webhook (más de 7 días), cada 12 h
+setInterval(async () => {
+  try {
+    const limite = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const viejos = await db.collection('whatsapp_webhook_log').where('creadoEn', '<', limite).limit(400).get();
+    const batch = db.batch();
+    viejos.docs.forEach((d) => batch.delete(d.ref));
+    if (!viejos.empty) await batch.commit();
+  } catch (e) {}
+}, 12 * 60 * 60 * 1000).unref();
 
 // Procesar mensaje de texto con flujo conversacional
 async function procesarMensaje(telefono, texto) {
