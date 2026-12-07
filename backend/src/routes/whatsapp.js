@@ -149,7 +149,16 @@ router.post('/webhook', async (req, res) => {
             const contacts = change.value.contacts || [];
             for (const msg of messages) {
              try {
-              const contacto = contacts.find(c => c.wa_id === msg.from) || {};
+              // Usuarios con "nombre de usuario" de WhatsApp llegan SIN número (from = null) y solo
+              // con su BSUID (user_id, ej. "CO.2965532917143288"). En ese caso usamos el BSUID como
+              // identificador del cliente; enviarMensaje() le responde con "recipient" en vez de "to".
+              if (!msg.from) {
+                const porContacto = contacts.length === 1 ? contacts[0] : null;
+                msg.from = msg.from_user_id || msg.user_id || porContacto?.wa_id || porContacto?.user_id || null;
+              }
+              if (!msg.from) throw new Error('Mensaje sin remitente (ni número ni BSUID)');
+              const contacto = contacts.find(c => c.wa_id === msg.from || c.user_id === msg.from)
+                || (contacts.length === 1 ? contacts[0] : {});
               const nombre = contacto.profile?.name || msg.from;
 
               // Obtener contenido según tipo de mensaje
@@ -1291,6 +1300,13 @@ async function aceptarOfertaDesdeWhatsApp(telefono, ofertaData) {
   }
 }
 
+// Destinatario para la Cloud API: un número va en "to"; un BSUID (usuario con nombre de
+// usuario de WhatsApp, ej. "CO.2965532917143288") va en "recipient".
+function destinatarioWA(id) {
+  const s = String(id || '');
+  return /^\+?\d+$/.test(s) ? { to: s } : { recipient: s };
+}
+
 // Enviar mensaje via WhatsApp Cloud API
 async function enviarMensaje(telefono, texto) {
   try {
@@ -1302,12 +1318,18 @@ async function enviarMensaje(telefono, texto) {
       },
       body: JSON.stringify({
         messaging_product: 'whatsapp',
-        to: telefono,
+        ...destinatarioWA(telefono),
         type: 'text',
         text: { body: texto },
       }),
     });
     const data = await response.json();
+    if (data?.error) {
+      db.collection('whatsapp_webhook_log').add({
+        from: String(telefono), tipo: 'error_envio', error: String(data.error.message || JSON.stringify(data.error)).slice(0, 300),
+        creadoEn: new Date().toISOString(),
+      }).catch(() => {});
+    }
     return data;
   } catch (e) {
     console.error('[WA] Error enviando:', e.message);
@@ -1338,7 +1360,7 @@ async function enviarPlantilla(telefono, templateName, languageCode, parameters,
 
     const body = {
       messaging_product: 'whatsapp',
-      to: telefono,
+      ...destinatarioWA(telefono),
       type: 'template',
       template: {
         name: templateName,
@@ -1384,7 +1406,11 @@ async function estaBloqueadoWA(telefono) {
   }
 }
 
-const normalizarTelefono = (t) => String(t || '').replace(/[^0-9]/g, '');
+// Número (solo dígitos) o BSUID de usuarios con nombre de usuario (ej. "CO.2965532917143288")
+const normalizarTelefono = (t) => {
+  const s = String(t || '').trim();
+  return /^[A-Za-z]{2}\.\d+$/.test(s) ? s.toUpperCase() : s.replace(/[^0-9]/g, '');
+};
 
 // Ver los bloqueados
 router.get('/bloqueados', verifyToken, verifyAdmin, async (req, res) => {
@@ -1592,7 +1618,7 @@ router.post('/enviar-archivo', verifyToken, uploadWA.single('archivo'), async (r
       },
       body: JSON.stringify({
         messaging_product: 'whatsapp',
-        to: telefono,
+        ...destinatarioWA(telefono),
         type: mediaType,
         [mediaType]: {
           link: fileUrl,
