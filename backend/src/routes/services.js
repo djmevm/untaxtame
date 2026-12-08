@@ -316,8 +316,19 @@ function calcularDistanciaMetros(lat1, lng1, lat2, lng2) {
 }
 
 // Servicios completados con el pago sin informar (obligatorio para poder ofertar)
+const versionMarcada = new Set(); // uids ya marcados (evita una escritura por cada consulta)
 router.get('/pagos-pendientes', verifyToken, async (req, res) => {
   try {
+    // Solo la app 2.10.0 (versionCode 24) en adelante consulta esta ruta: sirve para saber
+    // quién ya actualizó, aunque esa versión todavía no informe su número de versión.
+    if (!versionMarcada.has(req.user.uid)) {
+      versionMarcada.add(req.user.uid);
+      db.collection('usuarios').doc(req.user.uid).get().then((d) => {
+        if (d.exists && !(d.data().appVersionCode >= 24)) {
+          return d.ref.update({ appVersion: '2.10.0', appVersionCode: 24, appVersionEn: new Date().toISOString() });
+        }
+      }).catch(() => {});
+    }
     res.json(await obtenerPagosPendientes(req.user.uid));
   } catch (err) { res.status(500).json({ error: err.message }); }
 });

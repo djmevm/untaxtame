@@ -160,6 +160,20 @@ export default function AppNavigator() {
     else detenerGPS();
   }, [usuario?.uid]);
 
+  // Informar al servidor qué versión de la app tiene este usuario (una vez por sesión)
+  useEffect(() => {
+    if (!usuario?.uid) return;
+    try {
+      const Constants = require('expo-constants').default;
+      const cfg = Constants.expoConfig || {};
+      const versionCode = cfg.android?.versionCode;
+      if (!cfg.version || !versionCode) return;
+      api.put('/users/app-version', {
+        version: cfg.version, versionCode, plataforma: require('react-native').Platform.OS,
+      }).catch(() => {});
+    } catch {}
+  }, [usuario?.uid]);
+
   // Siempre mostrar bienvenida primero al abrir la app
   if (!bienvenidaVista) {
     return <BienvenidaScreen onTerminar={() => setBienvenidaVista(true)} />;

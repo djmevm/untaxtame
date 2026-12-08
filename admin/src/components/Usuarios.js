@@ -83,7 +83,19 @@ export default function Usuarios() {
     }
   };
 
-  const filtrados = filtro === 'todos' ? usuarios : usuarios.filter(u => u.rol === filtro);
+  // Versión actual de la app en Play Store: quien no la haya reportado sigue con una versión anterior
+  const VERSION_ACTUAL = { code: 24, nombre: '2.10.0' };
+  const estadoApp = (u) => {
+    if (u.appVersionCode >= VERSION_ACTUAL.code) return 'actualizada';
+    if (u.appVersionCode) return 'anterior';
+    return 'sin_reportar';
+  };
+  const conductoresTodos = usuarios.filter(u => u.rol === 'conductor');
+  const conductoresActualizados = conductoresTodos.filter(u => estadoApp(u) === 'actualizada').length;
+
+  const filtrados = filtro === 'todos' ? usuarios
+    : filtro === 'sin_actualizar' ? conductoresTodos.filter(u => estadoApp(u) !== 'actualizada')
+    : usuarios.filter(u => u.rol === filtro);
   const pendientesVerificacion = usuarios.filter(u => u.rol === 'conductor' && u.estadoVerificacion === 'pendiente').length;
 
   if (cargando) return <p className="loading">Cargando usuarios...</p>;
@@ -397,12 +409,13 @@ export default function Usuarios() {
 
   // ── EXPORTAR CSV ──
   const exportarUsuariosCSV = () => {
-    const headers = ['Nombre', 'Cédula', 'Celular', 'Rol', 'Placa', 'Dirección', 'Verificación', 'Disponible', 'Registro'];
+    const headers = ['Nombre', 'Cédula', 'Celular', 'Rol', 'Placa', 'Dirección', 'Verificación', 'Disponible', 'Registro', 'Versión app'];
     const filas = filtrados.map(u => [
       u.nombre || '', u.cedula || '', u.telefono || '', u.rol || '',
       u.placa || '', u.direccion || '', u.estadoVerificacion || '',
       u.rol === 'conductor' ? (u.disponible ? 'Sí' : 'No') : '',
       new Date(u.creadoEn).toLocaleDateString('es-CO'),
+      estadoApp(u) === 'sin_reportar' ? 'Sin confirmar (versión nueva no detectada)' : (u.appVersion || '') + (estadoApp(u) === 'actualizada' ? '' : ' (desactualizada)'),
     ]);
     const csv = [headers.join(','), ...filas.map(f => f.join(','))].join('\n');
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
@@ -432,15 +445,17 @@ export default function Usuarios() {
         <div className="stat-card"><div className="num">{usuarios.filter(u => u.rol === 'cliente').length}</div><div className="label">Clientes</div></div>
         <div className="stat-card"><div className="num">{usuarios.filter(u => u.rol === 'conductor').length}</div><div className="label">Conductores</div></div>
         <div className="stat-card"><div className="num">{pendientesVerificacion}</div><div className="label">Por verificar</div></div>
+        <div className="stat-card"><div className="num" style={{ color: '#2E7D32' }}>{conductoresActualizados}</div><div className="label">Taxistas con v{VERSION_ACTUAL.nombre}</div></div>
+        <div className="stat-card"><div className="num" style={{ color: '#E53935' }}>{conductoresTodos.length - conductoresActualizados}</div><div className="label">Taxistas sin confirmar</div></div>
       </div>
 
       <div style={{ marginBottom: 16, display: 'flex', gap: 8 }}>
-        {['todos', 'cliente', 'conductor'].map(f => (
+        {['todos', 'cliente', 'conductor', 'sin_actualizar'].map(f => (
           <button key={f} onClick={() => setFiltro(f)} style={{
             padding: '8px 18px', borderRadius: 8, border: '2px solid #FFC107',
             background: filtro === f ? '#FFC107' : '#fff', fontWeight: 'bold', cursor: 'pointer'
           }}>
-            {f.charAt(0).toUpperCase() + f.slice(1) + 's'}
+            {f === 'sin_actualizar' ? '⏳ Taxistas sin confirmar' : f.charAt(0).toUpperCase() + f.slice(1) + 's'}
           </button>
         ))}
       </div>
@@ -455,6 +470,7 @@ export default function Usuarios() {
             <th>Celular</th>
             <th>Rol</th>
             <th>Placa</th>
+            <th>App</th>
             <th>Verificación</th>
             <th>Servicios</th>
             <th>Acciones</th>
@@ -462,7 +478,7 @@ export default function Usuarios() {
         </thead>
         <tbody>
           {filtrados.length === 0 && (
-            <tr><td colSpan="10" style={{ textAlign: 'center', color: '#999' }}>Sin usuarios</td></tr>
+            <tr><td colSpan="11" style={{ textAlign: 'center', color: '#999' }}>Sin usuarios</td></tr>
           )}
           {filtrados.map((u, index) => (
             <tr key={u.uid}>
@@ -486,6 +502,17 @@ export default function Usuarios() {
               <td>{u.telefono}</td>
               <td><span className={`badge ${u.rol}`}>{u.rol}</span></td>
               <td>{u.placa || '—'}</td>
+              <td>
+                {estadoApp(u) === 'actualizada' && (
+                  <span style={{ background: '#E8F5E9', color: '#2E7D32', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 'bold' }}>✅ v{u.appVersion}</span>
+                )}
+                {estadoApp(u) === 'anterior' && (
+                  <span style={{ background: '#FFF3E0', color: '#E65100', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 'bold' }}>⚠️ v{u.appVersion}</span>
+                )}
+                {estadoApp(u) === 'sin_reportar' && (
+                  <span style={{ background: '#FFEBEE', color: '#C62828', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 'bold' }} title='No ha abierto Mis Servicios con la versión nueva (o todavía no actualiza)'>⏳ sin confirmar</span>
+                )}
+              </td>
               <td>
                 {u.rol === 'conductor'
                   ? <span style={{

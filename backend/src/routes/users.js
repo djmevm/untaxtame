@@ -19,6 +19,24 @@ router.get('/conductores/disponibles', verifyToken, async (req, res) => {
   }
 });
 
+// La app informa qué versión tiene instalada (el panel admin muestra quién ya actualizó)
+router.put('/app-version', verifyToken, async (req, res) => {
+  const { version, versionCode, plataforma } = req.body || {};
+  const code = parseInt(versionCode, 10);
+  if (!version || !code) return res.status(400).json({ error: 'Versión inválida' });
+  try {
+    await db.collection('usuarios').doc(req.user.uid).update({
+      appVersion: String(version).slice(0, 20),
+      appVersionCode: code,
+      appPlataforma: String(plataforma || '').slice(0, 20),
+      appVersionEn: new Date().toISOString(),
+    });
+    res.json({ message: 'Versión registrada' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Listar todos los usuarios (admin)
 router.get('/todos', verifyToken, verifyAdmin, async (req, res) => {
   try {
