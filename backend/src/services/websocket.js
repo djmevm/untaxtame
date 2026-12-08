@@ -9,6 +9,7 @@ const clientes = new Map(); // uid → Set<ws>
 const conductoresActivos = new Map(); // uid → { lat, lng, nombre, placa, timestamp }
 const ultimaPersistencia = new Map(); // uid → timestamp (throttle de escrituras a Firestore)
 const INTERVALO_PERSISTIR_MS = 15000; // persistir en Firestore máx 1 vez cada 15s por conductor
+const versionMarcada = new Set(); // uids de clientes ya marcados con la versión nueva
 const trackingViajes = new Map(); // servicioId → { conductor, cliente, actualizadoEn }
 const ESTADOS_TRACKING = new Set(['aceptado', 'conductor_en_sitio', 'en_curso']);
 const CACHE_SERVICIO_MS = 10000;
@@ -36,6 +37,17 @@ function inicializarWebSocket(server) {
     ws.isAlive = true;
     ws.uid = uid;
     ws.rol = rol;
+
+    // Solo la app 2.10.0 (versionCode 24) de los clientes abre este WebSocket al entrar
+    // (la 2.9.0 no lo usaba): sirve para que el panel admin sepa quién ya actualizó.
+    if (rol === 'cliente' && !versionMarcada.has(uid)) {
+      versionMarcada.add(uid);
+      db.collection('usuarios').doc(uid).get().then((d) => {
+        if (d.exists && d.data().rol === 'cliente' && !(d.data().appVersionCode >= 24)) {
+          return d.ref.update({ appVersion: '2.10.0', appVersionCode: 24, appVersionEn: new Date().toISOString() });
+        }
+      }).catch(() => {});
+    }
 
     ws.on('pong', () => { ws.isAlive = true; });
 

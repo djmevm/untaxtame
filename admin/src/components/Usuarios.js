@@ -92,9 +92,12 @@ export default function Usuarios() {
   };
   const conductoresTodos = usuarios.filter(u => u.rol === 'conductor');
   const conductoresActualizados = conductoresTodos.filter(u => estadoApp(u) === 'actualizada').length;
+  const clientesTodos = usuarios.filter(u => u.rol === 'cliente');
+  const clientesActualizados = clientesTodos.filter(u => estadoApp(u) === 'actualizada').length;
 
   const filtrados = filtro === 'todos' ? usuarios
     : filtro === 'sin_actualizar' ? conductoresTodos.filter(u => estadoApp(u) !== 'actualizada')
+    : filtro === 'clientes_nueva' ? clientesTodos.filter(u => estadoApp(u) === 'actualizada')
     : usuarios.filter(u => u.rol === filtro);
   const pendientesVerificacion = usuarios.filter(u => u.rol === 'conductor' && u.estadoVerificacion === 'pendiente').length;
 
@@ -447,15 +450,16 @@ export default function Usuarios() {
         <div className="stat-card"><div className="num">{pendientesVerificacion}</div><div className="label">Por verificar</div></div>
         <div className="stat-card"><div className="num" style={{ color: '#2E7D32' }}>{conductoresActualizados}</div><div className="label">Taxistas con v{VERSION_ACTUAL.nombre}</div></div>
         <div className="stat-card"><div className="num" style={{ color: '#E53935' }}>{conductoresTodos.length - conductoresActualizados}</div><div className="label">Taxistas sin confirmar</div></div>
+        <div className="stat-card"><div className="num" style={{ color: '#1565C0' }}>{clientesActualizados}</div><div className="label">Clientes con v{VERSION_ACTUAL.nombre}</div></div>
       </div>
 
       <div style={{ marginBottom: 16, display: 'flex', gap: 8 }}>
-        {['todos', 'cliente', 'conductor', 'sin_actualizar'].map(f => (
+        {['todos', 'cliente', 'conductor', 'sin_actualizar', 'clientes_nueva'].map(f => (
           <button key={f} onClick={() => setFiltro(f)} style={{
             padding: '8px 18px', borderRadius: 8, border: '2px solid #FFC107',
             background: filtro === f ? '#FFC107' : '#fff', fontWeight: 'bold', cursor: 'pointer'
           }}>
-            {f === 'sin_actualizar' ? '⏳ Taxistas sin confirmar' : f.charAt(0).toUpperCase() + f.slice(1) + 's'}
+            {f === 'sin_actualizar' ? '⏳ Taxistas sin confirmar' : f === 'clientes_nueva' ? '✅ Clientes con v' + VERSION_ACTUAL.nombre : f.charAt(0).toUpperCase() + f.slice(1) + 's'}
           </button>
         ))}
       </div>
@@ -510,7 +514,7 @@ export default function Usuarios() {
                   <span style={{ background: '#FFF3E0', color: '#E65100', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 'bold' }}>⚠️ v{u.appVersion}</span>
                 )}
                 {estadoApp(u) === 'sin_reportar' && (
-                  <span style={{ background: '#FFEBEE', color: '#C62828', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 'bold' }} title='No ha abierto Mis Servicios con la versión nueva (o todavía no actualiza)'>⏳ sin confirmar</span>
+                  <span style={{ background: '#FFEBEE', color: '#C62828', padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 'bold' }} title='Aún no se ha detectado la versión nueva (no ha actualizado o no ha abierto la app desde entonces)'>⏳ sin confirmar</span>
                 )}
               </td>
               <td>
