@@ -49,14 +49,18 @@ async function enviarPush(tokens, { titulo, cuerpo, datos }) {
       channelId: esEmergencia ? 'emergencias' : esServicio ? 'servicios' : 'default',
     };
   });
-  if (mensajes.length === 0) return;
-  try {
-    await fetch(EXPO_PUSH_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(mensajes),
-    });
-  } catch (e) {}
+  if (mensajes.length === 0) return 0;
+  // Expo acepta máximo 100 mensajes por petición
+  for (var i = 0; i < mensajes.length; i += 100) {
+    try {
+      await fetch(EXPO_PUSH_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(mensajes.slice(i, i + 100)),
+      });
+    } catch (e) {}
+  }
+  return mensajes.length;
 }
 
-module.exports = { enviarPushAUsuario, enviarPushAConductores, enviarPushAAdmins };
+module.exports = { enviarPushAUsuario, enviarPushAConductores, enviarPushAAdmins, enviarPush };

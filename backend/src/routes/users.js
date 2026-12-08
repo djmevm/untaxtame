@@ -37,6 +37,56 @@ router.put('/app-version', verifyToken, async (req, res) => {
   }
 });
 
+// Avisar por notificación a quienes aún no tienen la versión nueva (admin).
+// Body: { grupo: 'conductor' | 'cliente', titulo?, mensaje?, soloContar? }
+const VERSION_CODE_ACTUAL = 24;
+const COOLDOWN_AVISO_MS = 6 * 60 * 60 * 1000; // evita mandar el mismo aviso varias veces seguidas
+router.post('/notificar-actualizacion', verifyToken, verifyAdmin, async (req, res) => {
+  const { grupo, titulo, mensaje, soloContar } = req.body || {};
+  if (!['conductor', 'cliente'].includes(grupo)) return res.status(400).json({ error: 'Grupo inválido' });
+  try {
+    const snap = await db.collection('usuarios').where('rol', '==', grupo).get();
+    const pendientes = snap.docs.map((d) => d.data())
+      .filter((u) => !(u.appVersionCode >= VERSION_CODE_ACTUAL) && !u.bloqueado);
+    const conPush = pendientes.filter((u) => u.pushToken && String(u.pushToken).startsWith('ExponentPushToken'));
+
+    const ref = db.collection('configuracion').doc('avisoActualizacion_' + grupo);
+    const ultimo = await ref.get();
+    const hace = ultimo.exists ? Date.now() - new Date(ultimo.data().enviadoEn).getTime() : Infinity;
+
+    if (soloContar) {
+      return res.json({
+        pendientes: pendientes.length, conPush: conPush.length, sinPush: pendientes.length - conPush.length,
+        ultimoAviso: ultimo.exists ? ultimo.data().enviadoEn : null,
+        puedeEnviar: hace >= COOLDOWN_AVISO_MS,
+      });
+    }
+    if (hace < COOLDOWN_AVISO_MS) {
+      const horas = Math.ceil((COOLDOWN_AVISO_MS - hace) / 3600000);
+      return res.status(429).json({ error: `Ya se envió un aviso hace poco. Podrás enviar otro en ${horas} h.` });
+    }
+
+    const titulos = {
+      conductor: '🚕 Actualiza UntaXtame',
+      cliente: '🚕 Nueva versión de UntaXtame',
+    };
+    const cuerpos = {
+      conductor: 'Hay una versión nueva con mapa en vivo y aviso de llegada. Entra a Play Store y toca "Actualizar" para seguir ofertando.',
+      cliente: 'Ahora puedes ver tu taxi en el mapa en vivo. Entra a Play Store y toca "Actualizar" UntaXtame.',
+    };
+    const { enviarPush } = require('../services/pushNotifications');
+    const enviados = await enviarPush(conPush.map((u) => u.pushToken), {
+      titulo: String(titulo || titulos[grupo]).slice(0, 80),
+      cuerpo: String(mensaje || cuerpos[grupo]).slice(0, 200),
+      datos: { tipo: 'actualizar_app' },
+    });
+    await ref.set({ enviadoEn: new Date().toISOString(), enviados: enviados || 0, por: req.user.uid });
+    res.json({ message: 'Aviso enviado', enviados: enviados || 0, sinPush: pendientes.length - conPush.length });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Listar todos los usuarios (admin)
 router.get('/todos', verifyToken, verifyAdmin, async (req, res) => {
   try {

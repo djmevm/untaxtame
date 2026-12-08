@@ -95,6 +95,28 @@ export default function Usuarios() {
   const clientesTodos = usuarios.filter(u => u.rol === 'cliente');
   const clientesActualizados = clientesTodos.filter(u => estadoApp(u) === 'actualizada').length;
 
+  // Aviso por notificación a quienes aún no tienen la versión nueva
+  const avisarActualizacion = async (grupo) => {
+    const nombreGrupo = grupo === 'conductor' ? 'taxistas' : 'clientes';
+    try {
+      const { data: c } = await api.post('/users/notificar-actualizacion', { grupo, soloContar: true });
+      if (!c.pendientes) return alert('No hay ' + nombreGrupo + ' pendientes por actualizar.');
+      if (!c.puedeEnviar) return alert('Ya enviaste un aviso a los ' + nombreGrupo + ' hace menos de 6 horas. Espera un poco para no molestarlos.');
+      const ok = window.confirm(
+        '📣 Avisar a los ' + nombreGrupo + ' que faltan por actualizar\n\n' +
+        '• Sin la versión nueva detectada: ' + c.pendientes + '\n' +
+        '• Les llegará la notificación: ' + c.conPush + '\n' +
+        '• No se les puede notificar (sin permiso de notificaciones): ' + c.sinPush + '\n\n' +
+        'Incluye a quienes ya actualizaron pero aún no han abierto la app. ¿Enviar ahora?'
+      );
+      if (!ok) return;
+      const { data: r } = await api.post('/users/notificar-actualizacion', { grupo });
+      alert('✅ Aviso enviado a ' + r.enviados + ' ' + nombreGrupo + '.');
+    } catch (err) {
+      alert('Error: ' + (err.response?.data?.error || err.message));
+    }
+  };
+
   const filtrados = filtro === 'todos' ? usuarios
     : filtro === 'sin_actualizar' ? conductoresTodos.filter(u => estadoApp(u) !== 'actualizada')
     : filtro === 'clientes_nueva' ? clientesTodos.filter(u => estadoApp(u) === 'actualizada')
@@ -462,6 +484,16 @@ export default function Usuarios() {
             {f === 'sin_actualizar' ? '⏳ Taxistas sin confirmar' : f === 'clientes_nueva' ? '✅ Clientes con v' + VERSION_ACTUAL.nombre : f.charAt(0).toUpperCase() + f.slice(1) + 's'}
           </button>
         ))}
+      </div>
+
+      <div style={{ marginBottom: 16, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <span style={{ fontSize: 13, color: '#666', fontWeight: 'bold' }}>Pedir que actualicen la app:</span>
+        <button onClick={() => avisarActualizacion('conductor')} style={{ background: '#1565C0', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 16px', fontWeight: 'bold', cursor: 'pointer' }}>
+          📣 Avisar a taxistas pendientes
+        </button>
+        <button onClick={() => avisarActualizacion('cliente')} style={{ background: '#2E7D32', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 16px', fontWeight: 'bold', cursor: 'pointer' }}>
+          📣 Avisar a clientes pendientes
+        </button>
       </div>
 
       <table>
