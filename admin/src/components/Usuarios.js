@@ -25,6 +25,25 @@ export default function Usuarios() {
   const [cargando, setCargando] = useState(true);
   const [filtro, setFiltro] = useState('todos');
   const [seleccionado, setSeleccionado] = useState(null);
+  const [actObligatoria, setActObligatoria] = useState(null); // null = cargando | true | false
+
+  useEffect(() => {
+    api.get('/users/config-actualizacion').then(r => setActObligatoria(!!r.data.activo)).catch(() => {});
+  }, []);
+
+  const cambiarActObligatoria = async () => {
+    const nuevo = !actObligatoria;
+    const msg = nuevo
+      ? '🔒 ¿ACTIVAR la actualización obligatoria?\n\nLos clientes que no tengan la versión nueva NO podrán pedir taxi por la app (les saldrá un aviso para actualizar y la opción de pedir por WhatsApp).'
+      : '🔓 ¿DESACTIVAR la actualización obligatoria?\n\nTodos los clientes podrán pedir taxi aunque tengan una versión anterior.';
+    if (!window.confirm(msg)) return;
+    try {
+      const r = await api.put('/users/config-actualizacion', { activo: nuevo });
+      setActObligatoria(!!r.data.activo);
+    } catch (err) {
+      alert('Error: ' + (err.response?.data?.error || err.message));
+    }
+  };
 
   const cargar = () => {
     api.get('/users/todos')
@@ -490,6 +509,9 @@ export default function Usuarios() {
         <span style={{ fontSize: 13, color: '#666', fontWeight: 'bold' }}>Pedir que actualicen la app:</span>
         <button onClick={() => avisarActualizacion('conductor')} style={{ background: '#1565C0', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 16px', fontWeight: 'bold', cursor: 'pointer' }}>
           📣 Avisar a taxistas pendientes
+        </button>
+        <button onClick={cambiarActObligatoria} disabled={actObligatoria === null} style={{ background: actObligatoria ? '#B71C1C' : '#757575', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 16px', fontWeight: 'bold', cursor: 'pointer', marginLeft: 'auto' }} title='Si está activada, los clientes sin la versión nueva no pueden pedir taxi por la app'>
+          {actObligatoria === null ? '...' : actObligatoria ? '🔒 Actualización obligatoria: ACTIVADA' : '�� Actualización obligatoria: apagada'}
         </button>
         <button onClick={() => avisarActualizacion('cliente')} style={{ background: '#2E7D32', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 16px', fontWeight: 'bold', cursor: 'pointer' }}>
           📣 Avisar a clientes pendientes

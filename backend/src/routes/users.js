@@ -87,6 +87,19 @@ router.post('/notificar-actualizacion', verifyToken, verifyAdmin, async (req, re
   }
 });
 
+// Actualización obligatoria para pedir taxi: ver y activar/desactivar (admin)
+router.get('/config-actualizacion', verifyToken, verifyAdmin, async (req, res) => {
+  try {
+    res.json(await require('../utils/versionMinima').obtenerPolitica(true));
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+router.put('/config-actualizacion', verifyToken, verifyAdmin, async (req, res) => {
+  try {
+    const parcial = { activo: !!req.body.activo };
+    res.json(await require('../utils/versionMinima').guardarPolitica(parcial));
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 // Listar todos los usuarios (admin)
 router.get('/todos', verifyToken, verifyAdmin, async (req, res) => {
   try {

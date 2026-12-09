@@ -373,6 +373,11 @@ function notificarServicioPorId(servicioId) {
 /**
  * Obtener ubicaciones de conductores activos
  */
+function estaConectado(uid) {
+  const set = clientes.get(uid);
+  return !!set && set.size > 0;
+}
+
 function obtenerUbicacionesConductores() {
   return Array.from(conductoresActivos.entries()).map(([uid, data]) => ({
     uid, ...data,
@@ -400,6 +405,7 @@ module.exports = {
   notificarCodigoRadio,
   notificarServicioActualizado,
   notificarServicioPorId,
+  estaConectado,
   obtenerUbicacionesConductores,
   obtenerEstadisticas,
 };

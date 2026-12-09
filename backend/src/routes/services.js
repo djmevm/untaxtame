@@ -8,6 +8,7 @@ const { TARIFA_MINIMA } = require('../utils/tarifa');
 const { descontarComision } = require('./billetera');
 const { notificarServicioPorId } = require('../services/websocket');
 const { obtenerPagosPendientes } = require('../utils/pagosPendientes');
+const { bloqueoPorVersion } = require('../utils/versionMinima');
 
 // Estados posibles: pendiente | aceptado | en_curso | conductor_en_sitio | completado | cancelado
 
@@ -27,6 +28,12 @@ router.post('/solicitar', verifyToken, async (req, res) => {
   const metodosPagoValidos = ['daviplata', 'nequi', 'efectivo'];
   if (!metodosPagoValidos.includes(metodoPago.toLowerCase())) {
     return res.status(400).json({ error: 'Método de pago inválido: ' + metodoPago });
+  }
+
+  // Actualización obligatoria: sin la versión nueva no se puede pedir un taxi
+  const debeActualizar = await bloqueoPorVersion(req.user.uid);
+  if (debeActualizar) {
+    return res.status(426).json({ error: debeActualizar, requiereActualizar: true });
   }
 
   try {
