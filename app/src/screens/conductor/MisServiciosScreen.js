@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity,
-  StyleSheet, Alert, ActivityIndicator, Linking, RefreshControl, Modal, TextInput
+  StyleSheet, Alert, ActivityIndicator, Linking, RefreshControl, Modal, TextInput, ScrollView
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../../context/AuthContext';
@@ -284,6 +284,14 @@ export default function MisServiciosScreen() {
 
   return (
     <View style={styles.container}>
+      {/* Toda la pantalla se desplaza (en celulares pequeños el servicio activo no cabía entero) */}
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 120 }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); cargar(); }} />}
+      >
       <Text style={styles.titulo}>Mis Servicios</Text>
 
       <AlertasConductores />
@@ -344,23 +352,7 @@ export default function MisServiciosScreen() {
             )}
           </View>
 
-          {/* Mapa en vivo conductor ↔ cliente */}
-          <MapaViajeConductor servicioActivo={servicioActivo} />
-
-          {/* Botón de navegación GPS al cliente */}
-          {servicioActivo.ubicacionGPS ? (
-            <TouchableOpacity style={[styles.btnMapa, { backgroundColor: '#1565C0' }]}
-              onPress={() => Linking.openURL(`google.navigation:q=${servicioActivo.ubicacionGPS.lat},${servicioActivo.ubicacionGPS.lng}`)}>
-              <Text style={[styles.btnMapaTexto, { color: '#fff' }]}>🗺️ Navegar GPS hacia el cliente</Text>
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity style={[styles.btnMapa, { backgroundColor: '#1565C0' }]}
-              onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(servicioActivo.origen)}`)}>
-              <Text style={[styles.btnMapaTexto, { color: '#fff' }]}>🗺️ Buscar dirección en el mapa</Text>
-            </TouchableOpacity>
-          )}
-
-          {/* Acciones */}
+          {/* Acciones: arriba del mapa para que siempre se vean, aunque la pantalla sea pequeña */}
           <View style={styles.activoAcciones}>
             <TouchableOpacity style={styles.btnChat} onPress={() => setChatServicioId(servicioActivo.id)}>
               <Text style={styles.btnChatTexto}>💬 Chat</Text>
@@ -382,6 +374,22 @@ export default function MisServiciosScreen() {
             )}
           </View>
 
+          {/* Mapa en vivo conductor ↔ cliente */}
+          <MapaViajeConductor servicioActivo={servicioActivo} />
+
+          {/* Botón de navegación GPS al cliente */}
+          {servicioActivo.ubicacionGPS ? (
+            <TouchableOpacity style={[styles.btnMapa, { backgroundColor: '#1565C0' }]}
+              onPress={() => Linking.openURL(`google.navigation:q=${servicioActivo.ubicacionGPS.lat},${servicioActivo.ubicacionGPS.lng}`)}>
+              <Text style={[styles.btnMapaTexto, { color: '#fff' }]}>🗺️ Navegar GPS hacia el cliente</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={[styles.btnMapa, { backgroundColor: '#1565C0' }]}
+              onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(servicioActivo.origen)}`)}>
+              <Text style={[styles.btnMapaTexto, { color: '#fff' }]}>🗺️ Buscar dirección en el mapa</Text>
+            </TouchableOpacity>
+          )}
+
           <TouchableOpacity style={styles.btnCancelarServicio} onPress={() => cancelar(servicioActivo)}>
             <Text style={styles.btnCancelarTexto}>❌ No puedo ir — Cancelar servicio</Text>
           </TouchableOpacity>
@@ -399,7 +407,7 @@ export default function MisServiciosScreen() {
       <FlatList
         data={historial}
         keyExtractor={item => item.id}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); cargar(); }} />}
+        scrollEnabled={false}
         ListEmptyComponent={<Text style={styles.vacio}>Sin servicios anteriores</Text>}
         renderItem={({ item }) => (
           <View style={styles.card}>
@@ -423,6 +431,7 @@ export default function MisServiciosScreen() {
           </View>
         )}
       />
+      </ScrollView>
 
       {/* Chat */}
       <ChatServicio servicioId={chatServicioId} visible={!!chatServicioId} onCerrar={() => setChatServicioId(null)} />

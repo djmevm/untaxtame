@@ -2,7 +2,7 @@
   "expo": {
     "name": "UntaXtame",
     "slug": "untaxtame",
-    "version": "2.10.0",
+    "version": "2.10.1",
     "orientation": "portrait",
     "backgroundColor": "#f5f5f5",
     "icon": "./assets/icon_adaptive.jpg",
@@ -32,7 +32,7 @@
       },
       "package": "com.untaxtame.taxi",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 24,
+      "versionCode": 25,
       "permissions": [
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION",
