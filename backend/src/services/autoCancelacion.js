@@ -4,9 +4,9 @@ const { db } = require('../firebase');
 // Flujo escalonado para que el cliente nunca quede "a ciegas":
 //   • A los 4 min sin ofertas aceptadas → re-notifica a conductores y
 //     avisa al cliente "seguimos buscando" (push + WhatsApp si aplica).
-//   • A los 10 min → cancela automáticamente y avisa.
+//   • A los 15 min → cancela automáticamente y avisa.
 
-const TIEMPO_LIMITE_MINUTOS = 10;   // cancelación
+const TIEMPO_LIMITE_MINUTOS = 15;   // cancelación
 const TIEMPO_RENOTIFICAR_MIN = 4;   // aviso intermedio + re-notificación
 
 async function revisarServiciosPendientes() {
@@ -26,7 +26,7 @@ async function revisarServiciosPendientes() {
       if (!creado) continue;
       const minutos = (ahora.getTime() - creado.getTime()) / 60000;
 
-      // ── CANCELAR a los 10 min ──
+      // ── CANCELAR a los 15 min ──
       if (minutos >= TIEMPO_LIMITE_MINUTOS) {
         await cancelarServicio(doc.id, servicio, ahora);
         continue;
@@ -92,11 +92,11 @@ async function reNotificar(servicioId, servicio, ahora) {
   }
 }
 
-// Cancela el servicio por expiración (10 min sin aceptar oferta)
+// Cancela el servicio por expiración (15 min sin aceptar oferta)
 async function cancelarServicio(servicioId, servicio, ahora) {
   await db.collection('servicios').doc(servicioId).update({
     estado: 'cancelado',
-    motivoCancelacion: 'Cancelado automáticamente: no se aceptó ninguna oferta en 10 minutos',
+    motivoCancelacion: 'Cancelado automáticamente: no se aceptó ninguna oferta en ' + TIEMPO_LIMITE_MINUTOS + ' minutos',
     canceladoPor: 'sistema',
     canceladoEn: ahora.toISOString(),
     actualizadoEn: ahora.toISOString(),
@@ -129,18 +129,14 @@ async function cancelarServicio(servicioId, servicio, ahora) {
     }
   } catch (e) {}
 
-  // Notificar al cliente de WHATSAPP
+  // Notificar al cliente por WHATSAPP (chatbot): clientes del chatbot y también los de la app,
+  // aunque nunca hayan escrito al chatbot (si pasó la ventana de 24 h se usa una plantilla).
   try {
-    if (servicio.fuenteSolicitud === 'whatsapp' && servicio.clienteCelular) {
+    if (servicio.clienteCelular) {
       const whatsapp = require('../routes/whatsapp');
-      if (whatsapp && typeof whatsapp.enviarMensaje === 'function') {
-        await whatsapp.enviarMensaje(
-          servicio.clienteCelular,
-          '⏰ *No encontramos taxi disponible*\n\n' +
-          'Lo sentimos, ningún taxista pudo tomar tu solicitud esta vez.\n\n' +
-          '🚕 Escribe *1* para intentar de nuevo.\n' +
-          '📞 O llámanos: +57 322 7487094'
-        );
+      if (whatsapp && typeof whatsapp.notificarCancelacionAutomatica === 'function') {
+        const r = await whatsapp.notificarCancelacionAutomatica(servicio.clienteCelular, TIEMPO_LIMITE_MINUTOS);
+        if (r?.error) console.warn('[SEGUIMIENTO] No se pudo avisar por WhatsApp a ' + servicioId + ':', r.error);
       }
     }
   } catch (e) {}

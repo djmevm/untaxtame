@@ -340,7 +340,19 @@ setInterval(async () => {
 // Procesar mensaje de texto con flujo conversacional
 async function procesarMensaje(telefono, texto) {
   const textoLower = texto.trim().toLowerCase();
-  const estadoConv = getEstado(telefono);
+  let estadoConv = getEstado(telefono);
+
+  // Si el servicio que el bot recuerda ya fue cancelado (auto-cancelación, panel admin, app) o
+  // completado, soltar ese estado: antes el cliente seguía viendo 'Ya tienes un servicio activo'.
+  if (estadoConv.estado === 'servicio_activo' && estadoConv.datos?.servicioId) {
+    try {
+      const sDoc = await db.collection('servicios').doc(estadoConv.datos.servicioId).get();
+      if (!sDoc.exists || ['cancelado', 'completado'].includes(sDoc.data().estado)) {
+        limpiarEstado(telefono);
+        estadoConv = getEstado(telefono);
+      }
+    } catch (e) {}
+  }
   let respuesta = '';
 
   // ═══ ESTADO: ESPERANDO CALIFICACIÓN (escala 1-10) ═══
@@ -1392,6 +1404,36 @@ async function enviarPlantilla(telefono, templateName, languageCode, parameters,
   }
 }
 
+// Número de WhatsApp (con 57) a partir del celular guardado en el perfil. null si no sirve.
+function celularAWhatsApp(cel) {
+  const d = String(cel || '').replace(/[^0-9]/g, '');
+  if (d.length === 10 && d.startsWith('3')) return '57' + d;
+  if (d.length === 12 && d.startsWith('57')) return d;
+  return null;
+}
+
+// Plantilla aprobada en Meta para avisar cuando la ventana de 24 h está cerrada (cliente que nunca
+// escribió o no escribe hace más de un día). Se crea en WhatsApp Manager con este nombre exacto.
+const PLANTILLA_CANCELACION = 'servicio_cancelado_sin_conductor';
+
+// Avisa al cliente que su solicitud fue cancelada por no encontrar taxista.
+// 1) Texto normal (funciona si el cliente escribió en las últimas 24 h).
+// 2) Si Meta lo rechaza por la ventana de 24 h, usa la plantilla aprobada.
+async function notificarCancelacionAutomatica(celular, minutos) {
+  const destino = celularAWhatsApp(celular) || (String(celular || '').includes('.') ? String(celular) : null);
+  if (!destino) return { omitido: 'sin_numero' };
+  const texto = '⏰ *No encontramos taxi disponible*\n\n' +
+    'Tu solicitud de taxi fue cancelada porque ningún taxista la tomó en ' + minutos + ' minutos.\n\n' +
+    '🚕 Escribe *1* para pedir de nuevo.\n' +
+    '📞 O llámanos: +57 322 7487094';
+  const r = await enviarMensaje(destino, texto);
+  if (!r?.error) return { enviado: 'texto' };
+  console.log('[WA] Texto de cancelación rechazado (' + (r.error.code || '') + '), probando plantilla:', r.error.message);
+  const p = await enviarPlantilla(destino, PLANTILLA_CANCELACION, 'es_CO', [], null);
+  if (!p?.error) return { enviado: 'plantilla' };
+  return { error: p.error.message || String(p.error) };
+}
+
 // ═══ RUTAS DE BANDEJA DE ENTRADA (inbox) ═══
 
 // ═══ CLIENTES BLOQUEADOS DEL CHATBOT (solo admin) ═══
@@ -1844,6 +1886,7 @@ module.exports.enviarOfertaWhatsApp = enviarOfertaWhatsApp;
 module.exports.notificarServicioCompletadoWhatsApp = notificarServicioCompletadoWhatsApp;
 // Notificaciones del flujo de Viajes Programados de Madrugada
 module.exports.enviarMensaje = enviarMensaje;
+module.exports.notificarCancelacionAutomatica = notificarCancelacionAutomatica;
 module.exports.notificarAsignacionCliente = notificarAsignacionCliente;
 module.exports.notificarRecordatorioCliente = notificarRecordatorioCliente;
 module.exports.notificarLlegadaCliente = notificarLlegadaCliente;

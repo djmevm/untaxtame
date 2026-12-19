@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   View, Text, FlatList, StyleSheet,
-  ActivityIndicator, TouchableOpacity
+  ActivityIndicator, TouchableOpacity, RefreshControl
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../config/api';
 import CalificacionModal from '../../components/CalificacionModal';
@@ -26,15 +27,24 @@ export default function HistorialClienteScreen() {
   const [servicios, setServicios] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [servicioACalificar, setServicioACalificar] = useState(null);
+  const [refrescando, setRefrescando] = useState(false);
 
   const cargar = () => {
     api.get(`/services/historial/${perfil.uid}/cliente`)
       .then(res => setServicios(res.data))
       .catch(() => {})
-      .finally(() => setCargando(false));
+      .finally(() => { setCargando(false); setRefrescando(false); });
   };
 
-  useEffect(() => { cargar(); }, []);
+  // Recargar cada vez que se abre la pestaña (antes solo cargaba una vez y un viaje cancelado
+  // o completado seguía mostrándose como 'pendiente') y cada 30 s mientras está abierta.
+  useFocusEffect(
+    useCallback(() => {
+      cargar();
+      const intervalo = setInterval(cargar, 30000);
+      return () => clearInterval(intervalo);
+    }, [perfil?.uid])
+  );
 
   // Estadísticas rápidas
   const completados = servicios.filter(s => s.estado === 'completado').length;
@@ -73,6 +83,7 @@ export default function HistorialClienteScreen() {
 
       <FlatList
         data={servicios}
+        refreshControl={<RefreshControl refreshing={refrescando} onRefresh={() => { setRefrescando(true); cargar(); }} />}
         keyExtractor={item => item.id}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={<Text style={styles.vacio}>No tienes viajes aún</Text>}
