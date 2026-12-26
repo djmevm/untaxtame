@@ -469,7 +469,7 @@ export default function Servicios() {
               <td>
                 <span className={`badge ${s.estado}`}>{s.estado}</span>
                 {s.canceladoPor === 'sistema' && (
-                  <span style={{ display: 'block', fontSize: 10, color: '#E53935', marginTop: 2 }}>⏰ Auto (10min)</span>
+                  <span style={{ display: 'block', fontSize: 10, color: '#E53935', marginTop: 2 }}>⏰ Auto ({(String(s.motivoCancelacion || '').match(/(\d+)\s*minutos/) || [])[1] || 15}min)</span>
                 )}
               </td>
               <td>
